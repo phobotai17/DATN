@@ -16,6 +16,20 @@ match_thresh: 0.8
 fuse_score: True
 """
 
+BOTSORT_YAML_TEXT = """tracker_type: botsort
+track_high_thresh: 0.25
+track_low_thresh: 0.10
+new_track_thresh: 0.35
+track_buffer: 30
+match_thresh: 0.8
+fuse_score: True
+gmc_method: none
+proximity_thresh: 0.5
+appearance_thresh: 0.8
+with_reid: False
+model: auto
+"""
+
 DEFAULT_CFG = dict(
     imgsz=960, stride=2, yolo_conf=0.20, yolo_iou=0.5,
     min_conf=[0.30, 0.30, 0.55, 0.45],              # xe_hoi, xe_may, xe_tai, bus
@@ -53,7 +67,7 @@ class TrafficPipeline:
         self.clock0 = datetime.datetime.strptime(clock0, "%Y-%m-%d %H:%M:%S")
         self.tracker_yaml = tracker_yaml
         with open(tracker_yaml, "w") as f:
-            f.write(TRACKER_YAML_TEXT)
+            f.write(BOTSORT_YAML_TEXT if self.cfg.get("botsort") else TRACKER_YAML_TEXT)
         line = _build_line(self.cfg["line_pts"])
         self.line_poly = line.astype(np.int32).reshape(-1, 1, 2)
         self.segs = []
@@ -210,7 +224,7 @@ class TrafficPipeline:
                 cname = self.names[self.votes[tid].most_common(1)[0][0]]
                 if not (x1 <= 5 or x2 >= frame_width - 6 or y1 <= 5 or y2 >= frame_height - 5):
                     self.asp[tid].append(h / max(w, 1.0))
-                if cname in ("xe_tai", "bus") and len(self.asp[tid]) >= 3 and np.median(self.asp[tid]) > c["asp_fix"]:
+                if not c.get("botsort") and cname in ("xe_tai", "bus") and len(self.asp[tid]) >= 3 and np.median(self.asp[tid]) > c["asp_fix"]:
                     cname = "xe_may"                       # xe máy chở 2 người bị nhầm là xe tải
                 self.age[tid] += 1
                 by = y2
@@ -218,7 +232,8 @@ class TrafficPipeline:
                 if tid in self.prev_by and tid not in self.counted and self.age[tid] >= c["min_age"]:
                     py, L = self.prev_by[tid], c["count_line_y"]
                     direction = "toward" if py < L <= by else ("away" if py >= L > by else None)
-                    if direction:
+                    line = c.get("count_line")
+                    if direction and (not line or line[0][0] <= (x1+x2)/2 <= line[1][0]):
                         self.counted.add(tid)
                         self.counts[direction][cname] += 1
                         ev = dict(frame=g, time_s=round(g / self.fps_in, 2), timestamp=self.clock(g),
@@ -264,9 +279,13 @@ class TrafficPipeline:
             cv2.putText(img, label, (r["x1"], max(25, r["y1"] - 8)), FONT, 0.9 if red else 0.6, col, 2)
             any_red = any_red or red
         W = img.shape[1]
-        cv2.line(img, (0, self.cfg["count_line_y"]), (W - 1, self.cfg["count_line_y"]), (255, 0, 0), 3)
+        y = self.cfg["count_line_y"]
+        a, b = self.cfg.get("count_line") or [(0, y), (W-1, y)]
+        cv2.line(img, tuple(map(round, a)), tuple(map(round, b)), (255, 0, 0), 3)
         if self.cfg["wrongway_enabled"]:
             cv2.polylines(img, [self.line_poly], False, (0, 255, 255), 2)
+        if self.cfg.get("compact_preview"):
+            return img
         y0 = 50
         directions = (("toward", "VE CAMERA"), ("away", "RA XA")) if self.cfg["wrongway_enabled"] else (("toward", "XUONG KHUNG"), ("away", "LEN KHUNG"))
         for key, title in directions:

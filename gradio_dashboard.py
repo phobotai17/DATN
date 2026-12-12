@@ -50,6 +50,7 @@ ZONE_KIND_CHOICES = [
 ]
 ALERT_LABELS = {
     "wrong_way": "Đi ngược chiều",
+    "lane_encroachment": "Nghi lấn làn",
     "zone_wrong_way": "Đi ngược chiều (vùng)",
     "abrupt_turn": "Rẽ / chuyển hướng đột ngột",
     "relative_speed": "Tốc độ cao bất thường",
@@ -399,7 +400,7 @@ def editor_export_json(editor_state, json_text):
 # Realtime session & analytics callbacks
 # ---------------------------------------------------------------------------
 
-def start_session(kind, upload, path, webcam, camera_url, skip, model_path, wrongway_enabled, profile_text, labels, token):
+def start_session(kind, upload, path, webcam, camera_url, skip, model_path, wrongway_enabled, profile_text, labels, token, tracker="botsort"):
     previous = workers.get(token)
     if previous and previous.thread.is_alive():
         raise gr.Error("Dừng phiên hiện tại trước khi mở nguồn mới.")
@@ -412,7 +413,8 @@ def start_session(kind, upload, path, webcam, camera_url, skip, model_path, wron
         else:
             counts = None
         options = dict(profile=profile, frame_skip=skip, count_labels=counts, export_trajectories=True,
-                       model_path=model_path or None, wrongway_enabled=bool(wrongway_enabled))
+                       model_path=model_path or None, wrongway_enabled=bool(wrongway_enabled),
+                       botsort=tracker == "botsort")
         source, replay = _resolve_video_source(kind, upload, path, webcam, camera_url)
         worker = RealtimeSession(source, ROOT, replay=replay, **options)
         release_worker(token)
@@ -723,7 +725,9 @@ def build_dashboard():
                         with gr.Row():
                             skip = gr.Dropdown([("Tự động", None), ("0", 0), ("1", 1), ("2", 2), ("3", 3)],
                                                value=None, label="Bỏ khung hình")
-                            wrongway_chk = gr.Checkbox(value=False, label="Phát hiện ngược chiều")
+                            tracker = gr.Dropdown([("BoT-SORT + Class Voting", "botsort"), ("ByteTrack", "bytetrack")],
+                                                  value="botsort", label="Theo dõi phương tiện")
+                            wrongway_chk = gr.Checkbox(value=False, label="Phát hiện ngược chiều và lấn làn")
                         profile_upload = gr.File(label="Tải lên file cấu hình vùng (.json)", file_types=[".json"])
                         profile_preset = gr.Dropdown(
                             profile_choices, value=None, label="Hoặc chọn cấu hình mẫu (1-click)",
@@ -781,7 +785,7 @@ def build_dashboard():
                     forecast = gr.Dataframe(interactive=False, elem_classes=["stable-table"])
 
             outputs = [kpi_cards, status, details, history, zones, alerts, forecast, evidence, trajectory, intersection_events, timer, start, stop]
-            start.click(start_session, [kind, upload, path, webcam, camera, skip, model_select, wrongway_chk, profile, labels, token],
+            start.click(start_session, [kind, upload, path, webcam, camera, skip, model_select, wrongway_chk, profile, labels, token, tracker],
                         [token, preview, *outputs], concurrency_limit=1)
             stop.click(stop_session, token, status, queue=False)
             timer.tick(session_status, token, outputs, queue=False, show_progress="hidden")

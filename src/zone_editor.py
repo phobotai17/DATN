@@ -8,7 +8,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from src.traffic_analytics import validate_profile
+from src.traffic_analytics import camera_profile, validate_profile
 
 ZONE_PRESET_NAMES = [
     "NEAR_ENTRY",
@@ -263,6 +263,14 @@ def _convert_notebook_profile(data: dict) -> dict:
         return data
     size = data.get("frame_size") or [640, 360]
     w, h = float(size[0]), float(size[1])
+    if all(np.all((np.asarray(z["polygon"], float) >= 0) &
+                  (np.asarray(z["polygon"], float) <= 1)) for z in zones.values()):
+        converted = camera_profile(data, int(w), int(h))
+        for role in ("entry", "exit"):
+            gates = {k: converted["zones"][k] for k, z in zones.items() if z.get("role") == role}
+            if gates:
+                converted.setdefault(role + "_gates", gates)
+        return converted
     px_zones, entry_gates, exit_gates, directions = {}, {}, {}, {}
     for name, spec in zones.items():
         raw_poly = spec["polygon"]

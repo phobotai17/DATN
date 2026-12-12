@@ -38,7 +38,7 @@ class RealtimeSession:
 
     def __init__(self, source, root, *, replay=False, profile=None, analytics_options=None, frame_skip=None,
                  count_labels=None, device="auto", max_seconds=None, output_dir=None, log_tracks=False,
-                 export_trajectories=False, model_path=None, wrongway_enabled=False):
+                 export_trajectories=False, model_path=None, wrongway_enabled=False, botsort=False):
         self.source, self.root = source, Path(root)
         self.replay, self.profile = replay, profile
         self.analytics_options = dict(analytics_options or {})
@@ -53,6 +53,7 @@ class RealtimeSession:
         self.export_trajectories = export_trajectories
         self.model_path = Path(model_path) if model_path else None
         self.wrongway_enabled = bool(wrongway_enabled)
+        self.botsort = bool(botsort)
         self.decoded = self.skipped = 0
         self.sampling_period = 1 / 30
         self.stop_event = Event()
@@ -151,7 +152,7 @@ class RealtimeSession:
         try:
             import torch
             from ultralytics import YOLO
-            from src.traffic_analytics import TrafficAnalytics
+            from src.traffic_analytics import TrafficAnalytics, camera_profile, merge_alerts
             from src.alert_evidence import AlertEvidence
             from src.condwell_service import predict_condwell_realtime
             from src.forecast_truth import forecast_errors
@@ -239,9 +240,13 @@ class RealtimeSession:
                         h, w = frame.shape[:2]
                         profile = self.profile or {"frame_size": [w, h], "zones": {
                             "road": [[0, 0], [w-1, 0], [w-1, h-1], [0, h-1]]}}
-                        if tuple(profile["frame_size"]) != (w, h):
-                            raise ValueError("Kích thước cấu hình phải khớp video nguồn.")
-                        engine = TrafficAnalytics(profile, **self.analytics_options)
+                        profile = camera_profile(profile, w, h)
+                        engine = TrafficAnalytics(profile, direction_enabled=self.wrongway_enabled,
+                                                  **self.analytics_options)
+                        # Legacy line alerts are a fallback for cameras without lane axes.
+                        line = profile.get("count_line")
+                        tracker_cfg = dict(botsort=True, yolo_conf=.10, yolo_iou=.7,
+                                           min_conf=[.10]*4) if self.botsort else {}
                         scale = min(1., 640 / w, 384 / h)
                         sx, sy = w / 1920.0, h / 1080.0
                         scaled_line_pts = [
@@ -249,7 +254,8 @@ class RealtimeSession:
                             for px, py in ((80, 955), (1280, 410), (1600, 250), (1919, 80))
                         ]
                         pipe = module.TrafficPipeline(str(selected_model),
-                            cfg={"wrongway_enabled": self.wrongway_enabled, "count_line_y": int(h*.55),
+                            cfg={**tracker_cfg, "wrongway_enabled": self.wrongway_enabled and not engine.axes,
+                                 "count_line": line, "count_line_y": line[0][1] if line else int(h*.55),
                                  "line_pts": scaled_line_pts,
                                  "min_h": max(18, int(round(75 * sy))),
                                  "far_y": int(round(225 * sy)),
@@ -293,7 +299,7 @@ class RealtimeSession:
                                 "detail": ww_alert.get("detail", f"Đi ngược chiều (góc {ww_alert.get('goc', '?')}°)"),
                             })
                     frame_alerts = [*measurement["alerts"], *ww_alerts]
-                    alerts.extend(frame_alerts)
+                    merge_alerts(alerts, frame_alerts)
                     history_changed = int(timestamp) != last_sample
                     if history_changed:
                         history.extend(measurement["zones"])
@@ -343,7 +349,7 @@ class RealtimeSession:
                             new_forecast = None
                     else:
                         new_forecast = None
-                    telemetry = {"time_s": timestamp, "zones": measurement["zones"],
+                    telemetry = {"tracker": "botsort" if self.botsort else "bytetrack", "time_s": timestamp, "zones": measurement["zones"],
                                  "alerts": frame_alerts, "crossings": result["new_events"],
                                  "movements": list(engine.movements), "forecast": new_forecast}
                     if "intersection" in measurement:
@@ -361,14 +367,17 @@ class RealtimeSession:
                         if self.profile is not None
                         else result["annotated"]
                     )
-                    active = {event["track_id"] for event in alerts if timestamp-event["time_s"] <= 3}
+                    active = {event["track_id"]: event["event"] for event in alerts if timestamp-event["time_s"] <= 3}
                     parked = {row["track_id"] for row in measurement["tracks"] if row["parked"]}
                     for row in result["tracks"]:
                         if row["track_id"] in parked or row["track_id"] in active:
-                            label = "PARKING" if row["track_id"] in parked else "CHECK"
+                            event = active.get(row["track_id"])
+                            label = {"lane_encroachment": "LANE?", "zone_wrong_way": "WRONG WAY?"}.get(
+                                event, "PARKING" if row["track_id"] in parked else "CHECK")
+                            color = (0, 215, 255) if event == "lane_encroachment" else (0, 0, 255)
                             cv2.putText(display, f"{label} #{row['track_id']}",
                                         (row["x1"], max(20, row["y1"]-8)),
-                                        cv2.FONT_HERSHEY_SIMPLEX, .7, (0, 0, 255), 2)
+                                        cv2.FONT_HERSHEY_SIMPLEX, .7, color, 2)
                     scale = min(1., 960/display.shape[1])
                     display = cv2.resize(display, (int(display.shape[1]*scale), int(display.shape[0]*scale)))
                     evidence.update(timestamp, display, result["tracks"], frame_alerts, frame.shape)

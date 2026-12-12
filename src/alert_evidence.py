@@ -11,7 +11,8 @@ import cv2
 class AlertEvidence:
     fps = 8
     fields = ("time_s", "track_id", "event", "vehicle_class", "zone", "speed",
-              "speed_unit", "peer_median", "peer_count", "angle_deg", "clip", "clip_status")
+              "speed_unit", "peer_median", "peer_count", "angle_deg", "reverse_px", "duration_s",
+              "level", "reason", "box_share", "lane_depth", "reverse_widths", "deep_fraction", "clip", "clip_status")
 
     def __init__(self, folder):
         self.folder = folder
@@ -20,6 +21,8 @@ class AlertEvidence:
         self.jobs = Queue(maxsize=4)
         self.last_sample = float("-inf")
         self.sequence = 0
+        self.red_ids = set()
+        self.written_yellow = set()
         self.csv_file = (folder / "violations.csv").open("w", newline="", encoding="utf-8-sig")
         self.writer = csv.DictWriter(self.csv_file, self.fields, extrasaction="ignore")
         self.writer.writeheader()
@@ -30,6 +33,11 @@ class AlertEvidence:
 
     def _record(self, event, status):
         with self.lock:
+            tid = event["track_id"]
+            if event["event"] == "lane_encroachment":
+                if tid in self.red_ids:
+                    return
+                self.written_yellow.add(tid)
             self.writer.writerow({**event, "clip_status": status})
             self.csv_file.flush()
 
@@ -45,6 +53,12 @@ class AlertEvidence:
                 if timestamp <= event["time_s"] + 3:
                     frames.append(sample)
         for alert in alerts:
+            if alert["event"] == "zone_wrong_way":
+                tid = alert["track_id"]
+                self.pending = [(e, frames) for e, frames in self.pending
+                                if e["track_id"] != tid or e["event"] != "lane_encroachment"]
+                with self.lock:
+                    self.red_ids.add(tid)
             self.sequence += 1
             event = dict(alert, clip=f"clips/track_{int(alert['track_id'])}_{self.sequence:06d}.mp4")
             event["vehicle_class"] = next((r["loai"] for r in tracks if r["track_id"] == alert["track_id"]), "")
@@ -96,12 +110,13 @@ class AlertEvidence:
                             index += 1
                         _, frame, boxes = frames[index]
                         image = frame[:h, :w].copy()
+                        color = (0, 215, 255) if event.get("level") == "yellow" else (0, 0, 255)
                         box = boxes.get(event["track_id"])
                         if box:
                             x1, y1, x2, y2 = box
-                            cv2.rectangle(image, (x1, y1), (x2, y2), (0, 0, 255), 3)
+                            cv2.rectangle(image, (x1, y1), (x2, y2), color, 3)
                         cv2.putText(image, f"ID {event['track_id']} | {event['event']}", (10, 25),
-                                    cv2.FONT_HERSHEY_SIMPLEX, .6, (0, 0, 255), 2)
+                                    cv2.FONT_HERSHEY_SIMPLEX, .6, color, 2)
                         sink.write(image.tobytes())
                 if encoder.wait():
                     raise RuntimeError("Software video encoding failed")
@@ -116,3 +131,16 @@ class AlertEvidence:
         self.jobs.put(None)
         self.thread.join()
         self.csv_file.close()
+        # A yellow clip may already have been saved before a late upgrade.
+        replaced = self.written_yellow & self.red_ids
+        if replaced:
+            path = self.folder / "violations.csv"
+            temp = path.with_suffix(".tmp")
+            with path.open(encoding="utf-8-sig", newline="") as src, temp.open(
+                    "w", encoding="utf-8-sig", newline="") as dst:
+                writer = csv.DictWriter(dst, self.fields)
+                writer.writeheader()
+                for row in csv.DictReader(src):
+                    if row["event"] != "lane_encroachment" or int(row["track_id"]) not in replaced:
+                        writer.writerow(row)
+            temp.replace(path)

@@ -7,7 +7,7 @@
 | Hạng mục | Phạm vi hiện tại |
 | --- | --- |
 | Nguồn video | Mỗi phiên xử lý một nguồn. Video ghi sẵn đọc trực tiếp từ đường dẫn máy, phát theo nhịp nguồn từ 0:00 và tránh giới hạn kích thước của bộ tải tệp trình duyệt. Có hỗ trợ RTSP/HTTP và webcam. |
-| Phát hiện và theo dõi | YOLOv8s `best_v2.pt` và ByteTrack theo dõi xe máy, ô tô, xe tải và xe buýt. App giảm kích thước ảnh suy luận trong khung tối đa 640 × 384, ưu tiên CUDA/FP16 khi PyTorch hỗ trợ, và dùng CPU/FP32 khi không có CUDA. |
+| Phát hiện và theo dõi | YOLOv8s `best_v2.pt` với BoT-SORT + Class Voting (mặc định trên Gradio) hoặc ByteTrack theo dõi xe máy, ô tô, xe tải và xe buýt. App giảm kích thước ảnh suy luận trong khung tối đa 640 × 384, ưu tiên CUDA/FP16 khi PyTorch hỗ trợ, và dùng CPU/FP32 khi không có CUDA. |
 | Lấy mẫu thời gian thực | Chọn bỏ 0–3 khung sau mỗi khung được chọn hoặc dùng **Tự động**. Bộ đệm giữ tối đa một khung chờ và ưu tiên khung mới nhất khi xử lý chậm. Dashboard hiển thị FPS thực, độ trễ P95, số khung chủ động bỏ và số khung rơi do quá tải. |
 | Đếm xe | Đếm lượt qua vạch theo hướng, số xe hiện diện, số xe dừng và số xe parking theo vùng. Thống kê lượt đi từ cổng vào tới cổng ra khi hồ sơ camera có cấu hình cổng. |
 | Cảnh báo | Kiểm tra đi ngược chiều theo hướng đã cấu hình, đổi hướng đột ngột (**Dangerous** trên dashboard) và nhanh/chậm bất thường so với các xe gần đó cùng loại, cùng vùng, cùng hướng. Các cảnh báo dùng để xem lại bằng chứng. |
@@ -64,6 +64,24 @@ python -m scripts.prepare_event_forecast results/realtime/SESSION docs/intersect
 python -m src.origin_gru --train flow_windows.csv --output event_flow_gru.pt
 ```
 
+### Kiểm tra cảnh báo trên video2h
+
+Trong tab **Thời gian thực**, chọn **BoT-SORT + Class Voting**, cấu hình [video2h_voting.json](configs/zones/video2h_voting.json) và bật **Phát hiện ngược chiều và lấn làn**. Chọn bỏ 0 khung hình để kiểm tra liên tục. Mỗi ID nhận nhãn có tổng độ tin cậy tích lũy cao nhất. Khi có hướng làn, hệ thống dùng quy tắc theo vùng để tránh phát thêm cảnh báo theo vạch cũ.
+
+Cảnh báo lấn làn (vàng) có thể nâng thành ngược chiều (đỏ). Bảng cảnh báo và `violations.csv` khi kết thúc phiên giữ mức hướng cao nhất cho mỗi ID. Sự kiện đổi hướng gấp được ghi riêng. Xem clip để xác minh.
+
+Để tái lập benchmark, đặt `video2h.mp4` (640 × 360, 30 FPS) ở thư mục gốc. Chạy hai lệnh đầu trên máy có CUDA nếu chưa có dữ liệu tracking. Các lệnh dùng lại cache cùng tên nên cần tách thư mục kết quả khi thay video hoặc mô hình.
+
+```powershell
+python -m scripts.full_three_detect
+python -m scripts.full_three_compare
+python -m scripts.video2h_breakdown
+python -m scripts.full_video2h_rules
+python -m scripts.export_video2h_review
+```
+
+[Bảng so sánh](results/full_three_voting/summary.csv) và [phân tích theo thời gian](results/full_three_voting/video2h/breakdown.csv) dùng chung detection ở kích thước suy luận 960. Trên 216.149 frame, BoT-SORT ghi nhận 22.289 ID và 14.784 lần gián đoạn. Phát lại các track này cho 184 cảnh báo ngược chiều, 150 lấn làn và 33 đổi hướng gấp. Mở `results/rule_review/full_video2h_footprint/review.html` sau khi xuất. Đây là số cảnh báo cần xác minh. Gradio dùng kích thước suy luận khác nên ID và tổng số có thể thay đổi.
+
 ## Quy trình xử lý của hệ thống
 
 ```mermaid
@@ -71,7 +89,7 @@ flowchart LR
     V[Video đầu vào] --> F[Giải mã và lấy mẫu khung hình]
     F --> S[Giảm kích thước ảnh suy luận]
     S --> Y[YOLOv8s phát hiện phương tiện]
-    Y --> T[ByteTrack gán ID và theo dõi quỹ đạo]
+    Y --> T[BoT-SORT hoặc ByteTrack gán ID và theo dõi quỹ đạo]
     T --> L[Đếm xe qua vạch]
     T --> A[Đếm xe theo vùng, parking, cảnh báo và qua cổng]
     P[Cấu hình camera đã kiểm tra] --> A
@@ -88,7 +106,7 @@ flowchart LR
 ```
 
 1. **Giải mã và phát hiện.** Ứng dụng lấy mẫu theo chế độ đã chọn, giảm kích thước ảnh trước suy luận rồi quy đổi hộp bao về tọa độ ảnh gốc. Mỗi phiên khởi động mô hình và có trạng thái tracking riêng.
-2. **Theo dõi và đếm xe qua vạch.** ByteTrack liên kết các phát hiện qua nhiều khung hình. Hệ thống ghi tối đa một lượt qua vạch cho mỗi ID và xác định hướng dựa trên vị trí trước và sau khi qua vạch.
+2. **Theo dõi và đếm xe qua vạch.** Tracker liên kết các phát hiện qua nhiều khung hình. Hệ thống ghi tối đa một lượt qua vạch cho mỗi ID và xác định hướng dựa trên vị trí trước và sau khi qua vạch.
 3. **Đếm xe hiện diện theo vùng.** Hệ thống dùng trung điểm cạnh dưới của hộp bao để xác định xe thuộc đa giác nào. Số xe trong vùng bao gồm cả xe đang dừng. Ứng dụng phân tích mọi khung hình đã xử lý và xuất mẫu đầu tiên của mỗi giây video.
 4. **Sàng lọc sự kiện.** Realtime dùng hướng hợp lệ theo vùng cho cảnh báo ngược chiều. Tốc độ tương đối dùng trung vị và MAD của các xe đối chiếu. Dangerous dựa trên góc đổi hướng từ 55° giữa hai đoạn quỹ đạo đang chuyển động trong khoảng một giây. Khi có vùng parking, hệ thống giữ cảnh báo rẽ ở lề để xem xe có dừng hẳn ở đó hay không.
 5. **Đếm lượt di chuyển giữa các cổng.** Khi đã cấu hình các đa giác cổng vào và cổng ra, ứng dụng ghi một lượt khi xe đi vào cổng vào, rời cổng đó rồi đi vào cổng ra. Thẻ đề xuất cổng đọc tệp CSV quỹ đạo do YOLO và ByteTrack tạo trong một lần xử lý video trước đó. Thẻ này dùng K-Means để phân cụm điểm đầu và điểm cuối của quỹ đạo. Tải xuống và kiểm tra các cổng trước khi áp dụng.
@@ -101,7 +119,7 @@ Xem [cấu trúc cấu hình camera và các tham số mặc định](docs/TRAFF
 | Bài toán | Lựa chọn | Lý do và tiêu chí so sánh |
 | --- | --- | --- |
 | Phát hiện phương tiện | YOLOv8s với trọng số best_v2.pt, IoU và NMS | Checkpoint bốn lớp đã tích hợp với bảng điều khiển và camera demo. IoU đo độ chồng lấp, còn NMS giảm hộp phát hiện trùng. |
-| Theo dõi | ByteTrack với bộ lọc Kalman và ghép theo IoU | Tận dụng phát hiện độ tin cậy thấp để nối quỹ đạo khi xe bị che khuất một phần. Duy trì ID giúp tránh đếm lại. Phương án hiện tại có ít bước suy luận hơn khi so với cách bổ sung mô hình nhận dạng lại phương tiện. |
+| Theo dõi | BoT-SORT hoặc ByteTrack với bộ lọc Kalman và ghép theo IoU | Tận dụng phát hiện độ tin cậy thấp để nối quỹ đạo khi xe bị che khuất một phần. Duy trì ID giúp tránh đếm lại. Phương án hiện tại có ít bước suy luận hơn khi so với cách bổ sung mô hình nhận dạng lại phương tiện. |
 | Đếm qua vạch và theo vùng | Kiểm tra đổi phía qua vạch và kiểm tra điểm trong đa giác | Kiểm tra hai phía nhận ra lượt qua dù khung đã lấy mẫu bỏ qua vị trí đúng trên vạch. Trung điểm cạnh dưới hộp bao xấp xỉ chân xe, giúp gán xe vào vùng mặt đường phù hợp hơn tâm hộp. |
 | Vận tốc và xe dừng | Bình phương tối thiểu, biến đổi phối cảnh khi đã hiệu chỉnh và ngưỡng duy trì | Khớp nhiều quan sát giảm ảnh hưởng của rung hộp bao so với lấy chênh lệch hai khung. Biến đổi phối cảnh cho phép đổi ra km/h trong vùng hiệu chỉnh. Thời gian duy trì loại bớt các trường hợp giảm tốc thoáng qua. |
 | Đi ngược chiều | So sánh vectơ hướng và dùng ngưỡng duy trì | Hướng hợp lệ được gắn với làn hoặc vùng, phù hợp hơn quy tắc dựa vào một hướng chung trên ảnh. Bộ phát hiện gốc theo hình học camera thử nghiệm dùng hai ngưỡng góc trong gói bàn giao. |
