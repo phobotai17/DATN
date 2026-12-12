@@ -3,4 +3,3 @@ ultralytics>=8.4.172
 opencv-python
 numpy
 pandas
-streamlit

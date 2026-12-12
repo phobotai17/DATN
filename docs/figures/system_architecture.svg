@@ -1,0 +1,159 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN"
+  "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<svg xmlns:xlink="http://www.w3.org/1999/xlink" width="903.2pt" height="269.6pt" viewBox="0 0 903.2 269.6" xmlns="http://www.w3.org/2000/svg" version="1.1">
+ <metadata>
+  <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+   <cc:Work>
+    <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
+    <dc:date>2026-12-09T13:53:46.054576</dc:date>
+    <dc:format>image/svg+xml</dc:format>
+    <dc:creator>
+     <cc:Agent>
+      <dc:title>Matplotlib v3.11.2, https://matplotlib.org/</dc:title>
+     </cc:Agent>
+    </dc:creator>
+   </cc:Work>
+  </rdf:RDF>
+ </metadata>
+ <defs>
+  <style type="text/css">*{stroke-linejoin: round; stroke-linecap: butt}</style>
+ </defs>
+ <g id="figure_1">
+  <g id="patch_1">
+   <path d="M 0 269.6 
+L 903.2 269.6 
+L 903.2 0 
+L 0 0 
+z
+" style="fill: #ffffff"/>
+  </g>
+  <g id="axes_1">
+   <g id="patch_2">
+    <path d="M 186.393548 134.8 
+Q 202.520968 134.8 217.589306 134.8 
+" style="fill: none; stroke: #334155; stroke-width: 1.2; stroke-linecap: round"/>
+    <path d="M 214.389306 132.6 
+L 217.589306 134.8 
+L 214.389306 137 
+z
+" style="fill: #334155; stroke: #334155; stroke-width: 1.2; stroke-linecap: round"/>
+   </g>
+   <g id="patch_3">
+    <path d="M 394.258065 134.8 
+Q 410.385484 134.8 425.453822 134.8 
+" style="fill: none; stroke: #334155; stroke-width: 1.2; stroke-linecap: round"/>
+    <path d="M 422.253822 132.6 
+L 425.453822 134.8 
+L 422.253822 137 
+z
+" style="fill: #334155; stroke: #334155; stroke-width: 1.2; stroke-linecap: round"/>
+   </g>
+   <g id="line2d_1">
+    <path d="M 580.619355 134.8 
+L 603.556129 134.8 
+" clip-path="url(#p082f811a86)" style="fill: none; stroke: #334155; stroke-width: 1.2; stroke-linecap: square"/>
+   </g>
+   <g id="line2d_2">
+    <path d="M 603.556129 193.283333 
+L 603.556129 76.316667 
+" clip-path="url(#p082f811a86)" style="fill: none; stroke: #334155; stroke-width: 1.2; stroke-linecap: square"/>
+   </g>
+   <g id="patch_4">
+    <path d="M 603.556129 76.316667 
+Q 615.382903 76.316667 626.150596 76.316667 
+" style="fill: none; stroke: #334155; stroke-width: 1.2; stroke-linecap: round"/>
+    <path d="M 622.950596 74.116667 
+L 626.150596 76.316667 
+L 622.950596 78.516667 
+z
+" style="fill: #334155; stroke: #334155; stroke-width: 1.2; stroke-linecap: round"/>
+   </g>
+   <g id="patch_5">
+    <path d="M 603.556129 193.283333 
+Q 615.382903 193.283333 626.150596 193.283333 
+" style="fill: none; stroke: #334155; stroke-width: 1.2; stroke-linecap: round"/>
+    <path d="M 622.950596 191.083333 
+L 626.150596 193.283333 
+L 622.950596 195.483333 
+z
+" style="fill: #334155; stroke: #334155; stroke-width: 1.2; stroke-linecap: round"/>
+   </g>
+   <g id="patch_6">
+    <path d="M 25.119355 173.788889 
+L 186.393548 173.788889 
+L 186.393548 95.811111 
+L 25.119355 95.811111 
+z
+" clip-path="url(#p082f811a86)" style="fill: #e8f1f8; stroke: #4a6fa5; stroke-width: 1.3; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_7">
+    <path d="M 218.648387 173.788889 
+L 394.258065 173.788889 
+L 394.258065 95.811111 
+L 218.648387 95.811111 
+z
+" clip-path="url(#p082f811a86)" style="fill: #e8f1f8; stroke: #4a6fa5; stroke-width: 1.3; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_8">
+    <path d="M 426.512903 173.788889 
+L 580.619355 173.788889 
+L 580.619355 95.811111 
+L 426.512903 95.811111 
+z
+" clip-path="url(#p082f811a86)" style="fill: #e6f4ea; stroke: #3b7a57; stroke-width: 1.3; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_9">
+    <path d="M 627.209677 117.077778 
+L 878.080645 117.077778 
+L 878.080645 35.555556 
+L 627.209677 35.555556 
+z
+" clip-path="url(#p082f811a86)" style="fill: #e8f1f8; stroke: #4a6fa5; stroke-width: 1.3; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_10">
+    <path d="M 627.209677 234.044444 
+L 878.080645 234.044444 
+L 878.080645 152.522222 
+L 627.209677 152.522222 
+z
+" clip-path="url(#p082f811a86)" style="fill: #e6f4ea; stroke: #3b7a57; stroke-width: 1.3; stroke-linejoin: miter"/>
+   </g>
+   <g id="text_1">
+    <text style="font-weight: 700; font-size: 10.5px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #162332" x="105.756452" y="128.170616" transform="rotate(-0 105.756452 128.170616)">Fixed Camera</text>
+   </g>
+   <g id="text_2">
+    <text style="font-size: 8.5px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #4a5568" x="105.756452" y="151.04434" transform="rotate(-0 105.756452 151.04434)">30/60 FPS Video · Capture Thread</text>
+   </g>
+   <g id="text_3">
+    <text style="font-weight: 700; font-size: 10.5px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #162332" x="306.453226" y="128.170206" transform="rotate(-0 306.453226 128.170206)">YOLOv8s (TensorRT FP16)</text>
+   </g>
+   <g id="text_4">
+    <text style="font-size: 8.5px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #4a5568" x="306.453226" y="151.04434" transform="rotate(-0 306.453226 151.04434)">4 vehicle classes · 106.7 FPS</text>
+   </g>
+   <g id="text_5">
+    <text style="font-weight: 700; font-size: 10.5px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #162332" x="503.566129" y="128.170616" transform="rotate(-0 503.566129 128.170616)">ByteTrack</text>
+   </g>
+   <g id="text_6">
+    <text style="font-size: 8.5px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #4a5568" x="503.566129" y="151.04434" transform="rotate(-0 503.566129 151.04434)">Multi-object ID tracking</text>
+   </g>
+   <g id="text_7">
+    <text style="font-weight: 700; font-size: 10.5px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #162332" x="752.645161" y="69.261949" transform="rotate(-0 752.645161 69.261949)">Trajectory &amp; Wrong-Way Alert</text>
+   </g>
+   <g id="text_8">
+    <text style="font-size: 8.5px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #4a5568" x="752.645161" y="93.199007" transform="rotate(-0 752.645161 93.199007)">Zone/line counts · Wrong-way · H.264 clips</text>
+   </g>
+   <g id="text_9">
+    <text style="font-weight: 700; font-size: 10.5px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #162332" x="752.645161" y="186.228616" transform="rotate(-0 752.645161 186.228616)">ConDwell-GRU &amp; Dashboard</text>
+   </g>
+   <g id="text_10">
+    <text style="font-size: 8.5px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #4a5568" x="752.645161" y="210.165673" transform="rotate(-0 752.645161 210.165673)">180s occ/arr/dep · telemetry.jsonl &amp; CSV</text>
+   </g>
+  </g>
+ </g>
+ <defs>
+  <clipPath id="p082f811a86">
+   <rect x="7.2" y="7.2" width="888.8" height="255.2"/>
+  </clipPath>
+ </defs>
+</svg>

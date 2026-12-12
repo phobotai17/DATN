@@ -1,6 +1,6 @@
 # Hệ thống giám sát và dự báo giao thông
 
-Đồ án xây dựng hệ thống giám sát giao thông hỗn hợp tại Việt Nam theo thời gian thực. Bài toán tập trung vào đường có nhiều xe máy, phương tiện đi sát nhau và thường bị che khuất. Một lượt phát hiện và theo dõi xe cung cấp dữ liệu cho đếm xe, cảnh báo hành vi và dự báo. Bản demo hiện tại chạy trên video đường phố ghi sẵn. Bảng điều khiển chính nằm tại [app/app.py](app/app.py).
+Đồ án xây dựng hệ thống giám sát giao thông hỗn hợp tại Việt Nam theo thời gian thực. Bài toán tập trung vào đường có nhiều xe máy, phương tiện đi sát nhau và thường bị che khuất. Một lượt phát hiện và theo dõi xe cung cấp dữ liệu cho đếm xe, cảnh báo hành vi và dự báo. Bản demo hiện tại chạy trên video đường phố ghi sẵn. Bảng điều khiển chính nằm tại [gradio_dashboard.py](gradio_dashboard.py).
 
 ## Phạm vi đồ án
 
@@ -13,32 +13,32 @@
 | Cảnh báo | Kiểm tra đi ngược chiều theo hướng đã cấu hình, đổi hướng đột ngột (**Dangerous** trên dashboard) và nhanh/chậm bất thường so với các xe gần đó cùng loại, cùng vùng, cùng hướng. Các cảnh báo dùng để xem lại bằng chứng. |
 | Ngoại lệ parking | Người dùng vẽ và khai báo đa giác lề đường `parking_zones` bằng tọa độ ảnh. Xe phải duy trì trạng thái dừng trong vùng trong ít nhất 3 giây để được gắn **PARKING**. Hệ thống trì hoãn cảnh báo đổi hướng ở lề và loại cảnh báo chờ nếu xe được xác nhận parking. |
 | Dự báo | Tab realtime cập nhật mỗi phút, dự báo số xe hiện diện theo vùng sau 5 phút bằng trung bình tối đa 60 giây quan sát gần nhất. MAE realtime chỉ tính trên CSV nhãn đếm độc lập khớp mốc đích và vùng. |
-| Bằng chứng | Mỗi phiên lưu `violations.csv` và clip H.264 theo ID xe bằng CPU, kể cả khi YOLO chạy GPU. CSV có đường dẫn và trạng thái xuất clip. Dashboard cho xem đường dẫn và tải tệp khi phiên kết thúc. |
-| Giao diện | **Thời gian thực** là luồng video chính, kèm **Lưu lượng lịch sử**, **Cảnh báo đã ghi**, **Thử nghiệm dự báo** và công cụ đề xuất cổng từ quỹ đạo. **Phân tích CSV** là tab riêng cho dữ liệu qua vạch. |
+| Bằng chứng | Mỗi phiên lưu `violations.csv` và clip H.264 theo ID xe bằng CPU, kể cả khi YOLO chạy GPU. CSV có đường dẫn và trạng thái xuất clip. Dashboard cho tải CSV cảnh báo khi phiên kết thúc. Clip nằm trong thư mục phiên. |
+| Giao diện | **Thời gian thực** là luồng video chính, kèm **Lưu lượng lịch sử**, **Cảnh báo đã ghi**, **Thử nghiệm dự báo**. **Phân tích CSV** là tab riêng cho dữ liệu qua vạch. |
 | Đánh giá | Có benchmark CPU/GPU, so sánh frame skip, chấm sự kiện theo đúng xe, IDF1 trên các khung có nhãn, sai số đếm và so sánh dự báo với nhãn độc lập. Kết quả và giới hạn nằm ở phần **Đánh giá hệ thống**. |
 
 ## Chạy bảng điều khiển tích hợp
 
 Xem [kịch bản trình diễn realtime](docs/DEMO.md) để chạy clip mẫu và tải bằng chứng cảnh báo.
 
-Dùng Python 3.11 và chạy các lệnh sau trong PowerShell từ thư mục dự án (D:/code/DATN/person_b). Nếu đã có môi trường hoạt động, hãy dùng trình thông dịch Python của môi trường đó và bỏ qua bước cài đặt. Để suy luận trên GPU, cài bản PyTorch tương thích với cấu hình NVIDIA trước khi cài các thư viện của ứng dụng. Xem [hướng dẫn cài đặt trong gói bàn giao thị giác máy tính](data/goi_ban_giao_B/README.md).
+Dùng Python 3.11 và chạy các lệnh sau trong PowerShell từ thư mục gốc của dự án. Nếu đã có môi trường hoạt động, hãy dùng trình thông dịch Python của môi trường đó và bỏ qua bước cài đặt. Để suy luận trên GPU, cài bản PyTorch tương thích với cấu hình NVIDIA trước khi cài các thư viện của ứng dụng. Xem [hướng dẫn cài đặt trong gói bàn giao thị giác máy tính](data/goi_ban_giao_B/README.md).
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt -r data/goi_ban_giao_B/requirements.txt
-.\.venv\Scripts\python.exe -m streamlit run app/app.py
+.\.venv\Scripts\python.exe gradio_dashboard.py
 ```
 
-Mở URL Streamlit hiển thị. Trong tab **Thời gian thực**, chọn **Đường dẫn video trên máy**, dán đường dẫn tệp, chọn mức **Bỏ qua khung hình**, rồi bấm **Bắt đầu xử lý thời gian thực**. Bạn cũng có thể chọn video demo đi kèm. Ứng dụng dùng trọng số `data/goi_ban_giao_B/models/best_v2.pt`.
+Mở [bảng điều khiển Gradio](http://127.0.0.1:7860). Trong tab **Thời gian thực**, chọn **Video trên máy**, dán đường dẫn tệp, chọn mức **Bỏ qua khung hình**, rồi bấm **Bắt đầu**. Bạn cũng có thể chọn video demo đi kèm. Ứng dụng dùng trọng số `data/goi_ban_giao_B/models/best_v2.pt`.
 
-Đường dẫn video tương đối được tính từ thư mục dự án D:/code/DATN/person_b. Nếu video ở thư mục khác, đặt `TRAFFIC_VIDEO_DIR` trỏ đến thư mục chứa video trước khi khởi động:
+Bạn có thể nhập đường dẫn tuyệt đối đến video ở bất kỳ thư mục nào ứng dụng có quyền đọc. Đường dẫn tương đối được tính từ thư mục dự án hoặc từ `TRAFFIC_VIDEO_DIR` nếu đã đặt biến này:
 
 ```powershell
 $env:TRAFFIC_VIDEO_DIR = 'D:\traffic-videos'
-.\.venv\Scripts\python.exe -m streamlit run app/app.py --server.address=127.0.0.1
+.\.venv\Scripts\python.exe gradio_dashboard.py
 ```
 
-Để demo nhanh, chọn [đoạn video 14 giây](evals/runs/demo-window-source/demo_42s_56s.mp4), dán [cấu hình demo](evals/demo_profile.json) vào **Vùng đo và ngưỡng cảnh báo**, rồi chọn **Bỏ 3 khung**. Với video khác, chuẩn bị JSON theo kích thước khung hình nguồn. Khi chưa có cấu hình, app đếm xe hiện diện trên toàn khung và dùng vạch đếm ngang mặc định.
+Để demo nhanh, chọn [đoạn video 14 giây](evals/runs/demo-window-source/demo_42s_56s.mp4), dán [cấu hình demo](evals/demo_profile.json) vào **Cấu hình phân tích**, rồi chọn **Bỏ 3 khung**. Với video khác, chuẩn bị JSON theo kích thước khung hình nguồn. Khi chưa có cấu hình, app đếm xe hiện diện trên toàn khung và dùng vạch đếm ngang mặc định.
 
 | Trường JSON | Ý nghĩa |
 | --- | --- |
@@ -47,6 +47,22 @@ $env:TRAFFIC_VIDEO_DIR = 'D:\traffic-videos'
 | `parking_zones` | Đa giác lề đường do người dùng đánh dấu. |
 | `homography` | Ma trận 3 × 3 biến đổi pixel sang tọa độ mặt đường tính bằng mét để ước tính km/h. Tốc độ mặc định tính bằng px/s. |
 | `entry_gates`, `exit_gates` | Đa giác cổng vào và ra để ghi lượt di chuyển. |
+
+### Chi tiết giao diện Gradio và xuất dữ liệu phiên
+
+- **Cổng và nguồn video:** Có thể đổi cổng bằng `--port 7861`. Tab **Thời gian thực** hỗ trợ tải video, đọc video theo đường dẫn tuyệt đối/tương đối (`TRAFFIC_VIDEO_DIR`), webcam của máy chạy ứng dụng, hoặc camera trực tiếp qua biến môi trường `TRAFFIC_CAMERA_URL`. Mục video demo xuất hiện khi có tệp `data/goi_ban_giao_B/demo/clip_ngc.mp4`.
+- **Các tab chức năng:**
+  - **Thời gian thực:** Dùng luồng JPEG riêng, cập nhật bảng và biểu đồ mỗi giây, ưu tiên khung mới nhất khi xử lý chậm. Hỗ trợ tải trực tiếp tệp `.json` cấu hình vùng hoặc chọn nhanh preset (`configs/zones/*.json`). Sau khi phiên kết thúc, nhật ký và clip cảnh báo nằm trong `results/realtime/` và có thể tải CSV cảnh báo trực tiếp.
+  - **Cấu hình vùng (Zone):** Trích khung hình tham chiếu từ video/ảnh, chấm đỉnh vẽ đa giác màu trực tiếp trên ảnh (`CORE`, `NEAR_ENTRY`, `NEAR_EXIT`, `FAR_ENTRY`, `FAR_EXIT`, `LEFT_SIDE`, `RIGHT_SIDE`...), tải/xuất JSON (tự động quy đổi cả định dạng tọa độ chuẩn hóa `[0..1]` từ Colab) và áp dụng sang tab **Thời gian thực**.
+  - **Phân tích CSV:** Có sẵn dữ liệu mô phỏng để chạy thử; CSV tải lên cần các cột `timestamp,track_id,class_name,direction`.
+  - **Dữ liệu đã lưu:** Hiển thị lưu lượng lịch sử, cảnh báo đã ghi và kết quả dự báo (`ConDwell-GRU`).
+  - **Hành trình:** Cho tải `trajectories.csv` khi phiên kết thúc (ghi thời gian video, loại xe, tọa độ chân hộp theo pixel, chất lượng quan sát, zone xuất phát, làn vào và zone hiện diện).
+- **Xuất `intersection_events.csv` và huấn luyện dự báo sự kiện:** Khi dùng cấu hình làn ([intersection_profile.example.json](docs/intersection_profile.example.json)) hoặc cấu hình vùng dạng dict có vùng `CORE` ([configs/zones/](configs/zones/)), hệ thống ghi `intersection_events.csv` (`enter`/`exit` kèm thời gian lưu trong nút) và tự động kích hoạt dự báo **ConDwell-GRU** realtime. Có thể chuẩn bị cửa sổ dữ liệu 15 phút và huấn luyện mô hình từ `person_b`:
+
+```powershell
+python -m scripts.prepare_event_forecast results/realtime/SESSION docs/intersection_profile.example.json flow_windows.csv
+python -m src.origin_gru --train flow_windows.csv --output event_flow_gru.pt
+```
 
 ## Quy trình xử lý của hệ thống
 
@@ -59,7 +75,7 @@ flowchart LR
     T --> L[Đếm xe qua vạch]
     T --> A[Đếm xe theo vùng, parking, cảnh báo và qua cổng]
     P[Cấu hình camera đã kiểm tra] --> A
-    L --> U[Phát video, biểu đồ và xuất CSV trên Streamlit]
+    L --> U[Phát video, biểu đồ và xuất CSV trên Gradio]
     A --> U
     A --> B[Dự báo cơ sở theo vùng trong 5 phút]
     A --> E[CSV cảnh báo và clip theo ID xe]
@@ -299,7 +315,8 @@ Ba dòng sau minh họa định dạng CSV của quy trình phân tích video ng
 
 | Đường dẫn | Vai trò |
 | --- | --- |
-| [`app/`](app/) | Ứng dụng Streamlit tích hợp, bảng điều khiển CSV qua vạch độc lập và các trang thử nghiệm dự báo. |
+| [`gradio_dashboard.py`](gradio_dashboard.py) | Giám sát thời gian thực, cấu hình vùng trực quan (`Cấu hình vùng`), phân tích CSV và kết quả đã lưu. |
+| [`configs/zones/`](configs/zones/) | Cấu hình đa giác 7 vùng chuẩn pixel (`640×360`) cho 3 video kiểm thử 2 giờ (`video2h`, `-4ssMPw9BGE`, `n36Y46hNT6c`). |
 | [`src/`](src/) | Phân tích theo vùng, đề xuất cổng, tổng hợp CSV và các mô hình dự báo. |
 | [`data/goi_ban_giao_B/`](data/goi_ban_giao_B/) | Gói bàn giao thị giác máy tính gồm mô hình phát hiện, quy trình theo dõi, video mẫu và số liệu đã ghi. Bảng điều khiển nạp `src/traffic_pipeline.py` từ gói này. |
 | [`scripts/`](scripts/) | Chuẩn bị dữ liệu quỹ đạo và lượt qua vạch, đếm xe theo vùng ngoại tuyến, kiểm tra video nguồn và chạy thử nghiệm dự báo mô phỏng. |
@@ -310,7 +327,7 @@ Ba dòng sau minh họa định dạng CSV của quy trình phân tích video ng
 
 ## Lệnh dành cho nhà phát triển
 
-Chạy các lệnh sau từ `D:/code/DATN/person_b` sau khi kích hoạt môi trường Python.
+Chạy các lệnh sau từ thư mục gốc của dự án sau khi kích hoạt môi trường Python.
 
 ```powershell
 python -m unittest discover -s tests

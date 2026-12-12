@@ -5,19 +5,22 @@ import pandas as pd
 
 
 def propose_gates(log, frame_size, clusters=2, min_tracks=20):
-    required = {'track_id', 'time_s', 'x1', 'x2', 'y2'}
-    if not required.issubset(log.columns):
-        raise ValueError('Tracking CSV needs track_id, time_s, x1, x2, y2.')
+    has_xy = {'track_id', 'time_s', 'x', 'y'}.issubset(log.columns)
+    has_box = {'track_id', 'time_s', 'x1', 'x2', 'y2'}.issubset(log.columns)
+    if not (has_xy or has_box):
+        raise ValueError('Tracking CSV needs track_id, time_s, and (x, y) or (x1, x2, y2).')
+    cols = ['time_s', 'x', 'y'] if has_xy else ['time_s', 'x1', 'x2', 'y2']
     data = log.copy()
-    for col in required-{'track_id'}:
+    for col in cols:
         data[col] = pd.to_numeric(data[col], errors='raise')
-    if data.empty or not np.isfinite(data[list(required-{'track_id'})].to_numpy()).all():
+    if data.empty or not np.isfinite(data[cols].to_numpy()).all():
         raise ValueError('Tracking CSV is empty or contains invalid coordinates/times.')
     size = np.asarray(frame_size, float)
     if size.shape != (2,) or (size <= 0).any():
         raise ValueError('Invalid frame size.')
-    data['x'] = (data.x1+data.x2)/2
-    data['y'] = data.y2
+    if not has_xy:
+        data['x'] = (data.x1+data.x2)/2
+        data['y'] = data.y2
     first_time, last_time = data.time_s.min(), data.time_s.max()
     starts, ends, all_points = [], [], []
     keys = ['segment_id', 'track_id'] if 'segment_id' in data else ['track_id']

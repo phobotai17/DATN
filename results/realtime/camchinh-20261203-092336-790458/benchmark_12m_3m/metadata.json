@@ -1,0 +1,20 @@
+{
+  "input_seconds": 720,
+  "intended_label_seconds": 180,
+  "observed_label_seconds": 177.5850341583988,
+  "last_observation_s": 897.5850341583988,
+  "label_total_occupancy": 4.594389664220336,
+  "observed_label_entries": 84,
+  "observed_label_exits": 94,
+  "model_count": 28,
+  "seeds": [
+    42,
+    43,
+    44
+  ],
+  "training_source": "20181024_d2_0900_0930.csv",
+  "training_minutes": 14.0,
+  "measurement": "YOLO/ByteTrack occupancy; 3-minute output scored against observed part only",
+  "history_padding": "3 leading zeros at minute 12, existing early-replay protocol",
+  "evaluation": "one issue time"
+}

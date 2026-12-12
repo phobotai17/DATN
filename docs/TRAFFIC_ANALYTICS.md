@@ -1,26 +1,17 @@
 # Traffic measurement and event screening
 
-The video page now runs YOLO/ByteTrack plus classical measurements on each processed frame.
-Model weights are warmed when the video page opens and cached per browser session. Tracker
-identities and event counters reset for every video. Browser refresh starts a new session.
+Run `.venv/Scripts/python.exe gradio_dashboard.py` from `person_b`. In **Thời gian thực**,
+choose a video source, optionally paste the camera JSON under **Cấu hình phân tích**, and
+click **Bắt đầu**. Each session warms its detector and starts with new tracker IDs and counts.
 
-## Use
-
-Run `.venv/Scripts/python.exe -m streamlit run app/app.py` from `person_b`.
-Choose the video page. Open **Vùng đo và ngưỡng cảnh báo** to adjust peer count,
-persistence and the speed ratio, or upload a camera profile. Processing starts on upload.
-The demo uses the existing two pilot camera zones. Other videos default to a whole-frame observation
-zone. Confirming the calibrated pilot camera view additionally enables the original wrong-way detector.
-
-Results include a zone count chart, stopped-vehicle counts, motion quality, speed/direction
-alerts, gate movements when configured, and CSV exports. Presence counts and crossing flow
-are different measures. Counts are observed vehicles, not vehicles per square metre.
-Only the first processed frame in each video second is exported for count/motion time series;
-alert decisions use every processed frame. Zero means no tracked vehicle in that decoded frame.
+The dashboard shows zone counts, crossing flow, alerts and the baseline presence forecast.
+The default profile counts vehicles across the whole frame. Configured zones and direction
+vectors enable direction checks. Count and motion analysis use tracked vehicles, and alert
+decisions use every processed frame.
 
 ## Camera profile
 
-Download the pilot camera template in the app. Coordinates are pixels in the original video, with
+See the [demo profile](../evals/demo_profile.json) for a camera configuration example. Coordinates are pixels in the original video, with
 bottom-center bounding-box anchors. Frame dimensions must match exactly. Shared polygon
 edges belong to the first matching zone. Zones should describe disjoint road areas.
 

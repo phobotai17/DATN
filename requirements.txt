@@ -5,20 +5,14 @@ torchvision
 ultralytics>=8.4.172
 opencv-python
 
-# GitHub main dashboard
-streamlit>=1.65
-
-# Local Gradio dashboard and API
 gradio>=6,<7
 fastapi
 uvicorn
-
-# Analytics, reporting and video processing
 pandas>=2.0
 numpy>=1.24
 plotly>=5.20
-matplotlib>=3.8
 pillow>=10.0
 imageio-ffmpeg>=0.6
 psutil
 lap>=0.5.12
+matplotlib>=3.8

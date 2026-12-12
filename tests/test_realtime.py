@@ -26,7 +26,9 @@ class RealtimeTest(unittest.TestCase):
                     writer.write(np.zeros((32, 32, 3), dtype=np.uint8))
             finally:
                 writer.release()
-            worker = RealtimeSession.from_local_video(str(source), Path(directory), frame_skip=1)
+            project = Path(directory) / "project"
+            project.mkdir()
+            worker = RealtimeSession.from_local_video(str(source), project, frame_skip=1)
             producer = Thread(target=worker._capture, daemon=True)
             producer.start()
             try:

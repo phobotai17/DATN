@@ -18,7 +18,7 @@ python -m unittest discover -s tests
 python -m unittest discover -s evals
 ```
 
-- Replay uses the same background worker as Streamlit. Use `--repeat 3` for repeated trials. Adaptive sampling runs before the latest-frame buffer. `decoded` counts source frames inside the benchmark window, `skipped` counts policy skips, and `dropped` counts frames replaced in the buffer. `unaccounted` includes a frame left in the buffer if a run is stopped.
+- Replay uses the same background worker as Gradio. Use `--repeat 3` for repeated trials. Adaptive sampling runs before the latest-frame buffer. `decoded` counts source frames inside the benchmark window, `skipped` counts policy skips, and `dropped` counts frames replaced in the buffer. `unaccounted` includes a frame left in the buffer if a run is stopped.
 - P50/P95 measure arrival at the worker input through annotated frame and evidence submission. They exclude browser rendering and completed H.264 encoding. Wall time includes model loading and evidence flush. RSS is sampled process memory. CUDA MiB is PyTorch's peak allocated tensor memory and covers part of the card's total usage. Keep other workloads idle and compare repeated runs on the same input.
 - Tracking labels use `time_s,object_id,x1,y1,x2,y2` in source pixels. Label all vehicles on annotated frames in the declared ROI for IDF1. The scorer matches boxes with IoU ≥ 0.5 on the nearest processed frame within tolerance, then pairs truth and tracker IDs across the sequence. Report the number of annotated frames covered alongside IDF1 and count MAE.
 - Alert labels use `time_s,kind,object_id`. Annotate all occurrences of the requested kinds in `--window` and include bounding boxes near each event. Kinds are `zone_wrong_way`, `abrupt_turn` (Dangerous), `relative_speed` and `relative_slow`. A prediction matches only when kind, time and the vehicle association agree. Predictions without a verified object association are unmatched. Use `--anchors-only` when boxes only cover event subjects. For timing, a negative signed error means the alert preceded the labelled reference frame.
@@ -47,7 +47,7 @@ Each run writes a fresh directory in `evals/runs/` with `report.json` and predic
 | Video seconds per wall second | How fast the clip is covered at the chosen stride. Above 1 means it processes the clip faster than its playback duration. |
 | Forecast latency | Time to compute the five-minute zone baseline after processing. |
 
-The runner uses headless sinks for UI updates. Browser rendering, upload transfer, Streamlit serialization and dashboard CSV downloads are outside the timer. Use separate cold runs with the same clip duration and settings for a fair comparison, and report stride alongside FPS. A short clip is a smoke test; use longer, representative clips and repeat runs for reportable numbers.
+The runner uses headless sinks for UI updates. Browser rendering, upload transfer, Gradio serialization and dashboard CSV downloads are outside the timer. Use separate cold runs with the same clip duration and settings for a fair comparison, and report stride alongside FPS. A short clip is a smoke test; use longer, representative clips and repeat runs for reportable numbers.
 
 ## Accuracy
 

@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "camera_id": "demo_01",
+  "frame_size": [640, 480],
+  "intersection_polygon": [[140, 100], [500, 100], [500, 380], [140, 380]],
+  "zones": [
+    {
+      "zone_id": "zone_south",
+      "entry_lane_id": "south_in_1",
+      "entry_line": [[280, 380], [350, 380]],
+      "entry_direction": [0, -1],
+      "polygon": [[260, 100], [370, 100], [370, 380], [260, 380]]
+    },
+    {
+      "zone_id": "zone_west",
+      "entry_lane_id": "west_in_1",
+      "entry_line": [[140, 210], [140, 270]],
+      "entry_direction": [1, 0],
+      "polygon": [[140, 200], [500, 200], [500, 280], [140, 280]]
+    }
+  ]
+}

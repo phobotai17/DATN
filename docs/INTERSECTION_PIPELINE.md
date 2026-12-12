@@ -1,3 +1,152 @@
+# Thiết kế hệ thống dự báo mật độ và cảnh báo hành vi tại nút giao
+
+Cập nhật ngày 26/11/2026 theo các quyết định thiết kế trong phiên trao đổi.
+
+## Thiết kế được áp dụng
+
+Phần này là cơ sở cho lần nâng cấp tiếp theo. Phần thiết kế trước ở cuối tài liệu lưu bối cảnh và các module tái sử dụng. Khi có khác biệt về vùng, tín hiệu đèn và mục tiêu dự báo, áp dụng các định nghĩa trong phần cập nhật này.
+
+Đề tài là “Xây dựng hệ thống dự báo mật độ giao thông theo thời gian thực và tự động phát hiện hành vi nguy hiểm tại các nút giao đô thị”. Pipeline dùng camera cố định, YOLO, ByteTrack, cấu hình JSON, chuỗi số đếm, một mô hình GRU và phân tích chuyển động giữa các phương tiện lân cận. Các nội dung bên dưới là thiết kế cần triển khai và kiểm chứng.
+
+## 1. Hình học và bước thiết lập
+
+Người dùng vẽ một đoạn vạch vào hữu hạn cho từng làn tiếp cận, chọn chiều cắt hợp lệ và gắn vạch với một đa giác ở phần trung tâm nút giao. Các đa giác trung tâm được phép chồng lấn. Người dùng cũng vẽ đường bao toàn bộ phần nút giao quan sát được.
+
+| Cấu hình JSON | Ý nghĩa |
+| --- | --- |
+| schema_version, camera_id, frame_size | Phiên bản cấu hình, camera và kích thước ảnh tham chiếu |
+| intersection_polygon | Đường bao phần nút giao dùng để đo tổng |
+| zones[].zone_id, entry_lane_id | Vùng và làn tiếp cận tương ứng |
+| zones[].entry_line, entry_direction | Hai đầu đoạn vạch và chiều vào hợp lệ |
+| zones[].polygon | Đa giác trung tâm của vùng |
+| peer_groups | Các chuyển động đủ tương đồng để so sánh hành vi |
+
+[Cấu hình mẫu phiên bản 1](intersection_profile.example.json) mô tả hai làn đi vào từ phía nam và phía tây. `frame_size` ghi chiều rộng rồi chiều cao. Mỗi điểm là cặp tọa độ pixel `[x, y]`, gốc ở góc trên trái. `entry_direction` là vectơ pháp tuyến của vạch, hướng vào nút giao. Hai đa giác giao nhau ở giữa nút. Xe cắt vạch phía nam theo chiều vào vẫn thuộc `zone_south` khi đi qua phần giao nhau. Realtime đọc cấu hình này để đếm theo nguồn vào. Cấu hình cũ với `zones` dạng từ điển vẫn dùng phép đếm theo vị trí.
+
+Tọa độ phải quy đổi theo kích thước ảnh. Khi đổi góc camera cần kiểm tra lại cấu hình. Với nhiều camera, mỗi camera có cấu hình riêng. Chỉ mô tả tổng toàn nút khi phạm vi quan sát thực sự bao phủ nút giao cần đánh giá.
+
+## 2. Theo vết và gán vùng
+
+YOLO phát hiện phương tiện, ByteTrack duy trì ID. Điểm đại diện ban đầu là giữa cạnh dưới hộp xe, cần kiểm tra trên góc camera thực tế. Khóa phương tiện gồm session_id và track_id để tránh nhầm ID giữa các phiên.
+
+Khi quỹ đạo cắt vạch vào theo chiều hợp lệ, ghi origin_zone_id. Vị trí trong phần đa giác chồng lấn giữ nguyên nhóm xuất phát. Bộ gán vùng phải lưu tư cách thành viên theo track thay vì chọn đa giác đầu tiên chứa điểm.
+
+Phân biệt hai dữ liệu của mỗi xe để phục vụ cả dự báo và cảnh báo.
+
+- Nhóm xuất phát xác định bởi vạch đã cắt.
+- Vị trí hiện tại xác định bằng quỹ đạo và đa giác tại thời điểm quan sát.
+
+Đề xuất đếm hiện diện của vùng khi xe đã được gán nhóm và điểm đại diện đang nằm trong đa giác tương ứng. Xe rời đa giác làm giảm số hiện diện vùng. Nếu sau đó quay vào trong khi vẫn cùng lượt qua nút, việc đếm lại cần được ghi nhận và kiểm tra. Chuyển động rung sát biên cần được lọc với tham số chọn trên dữ liệu phát triển.
+
+Xe xuất hiện giữa nút hoặc bị mất quan sát lúc cắt vạch mang unknown_origin. Theo dõi riêng tỷ lệ này. Một xe đang mất vết có trạng thái không chắc chắn, việc xóa track theo timeout cần được cấu hình và ghi log. Nhóm xử lý phải kiểm tra ảnh hưởng của ID switch, nối vết, chạm vạch, hai vạch gần nhau và cắt vạch nhiều lần.
+
+## 3. Đại lượng dự báo và tổng nút giao
+
+Mục tiêu số học là số phương tiện hiện diện trung bình trong khoảng tương lai. Dashboard dùng tên mật độ quan sát và công bố đơn vị xe/vùng cùng khoảng thời gian. Cấu hình này phù hợp khi chưa đo chiều dài đường.
+
+| Chuỗi | Định nghĩa |
+| --- | --- |
+| zone_count | Số xe thuộc nhóm xuất phát và đang hiện diện trong đa giác của nhóm |
+| intersection_count | Số xe duy nhất hiện diện trong đường bao nút giao, kể cả xe chưa rõ nhóm |
+| arrivals, departures | Sự kiện vào/ra theo quy ước hình học được lưu kèm dữ liệu |
+| coverage | Thời gian quan sát hợp lệ và các khoảng gián đoạn |
+
+Tổng nút giao được đo độc lập theo đường bao. Một xe có thể đã ra khỏi đa giác riêng nhưng còn trong nút giao. Vì vậy, chỉ áp dụng tổng bằng tổng các vùng khi đã xác nhận mỗi xe trong đường bao được một vùng bao phủ và có đúng một nhóm. Kiểm tra điều kiện này trên nhãn trước khi thêm ràng buộc vào hàm loss.
+
+Đa giác chồng lấn về không gian vẫn cho số đếm tách biệt theo nguồn vào. Tổng số xe duy nhất và số xe theo nguồn vào cần được tính từ cùng snapshot để nhất quán thời gian.
+
+## 4. Xuất dữ liệu
+
+Giữ ba bảng với cùng hệ timestamp nguồn và config_version.
+
+- Quan sát phương tiện gồm session_id, timestamp, track_id, vehicle_class, vị trí, origin_zone_id và chất lượng vết.
+- Chuỗi vùng gồm timestamp, zone_id, mean_count, arrivals, departures, stopped_fraction và coverage_seconds.
+- Chuỗi tổng gồm timestamp, mean_count, unknown_origin_count và coverage_seconds.
+
+Các phép tổng hợp dùng thời gian quan sát, có xử lý timestamp không đều. Mất video được ghi thiếu dữ liệu. Cửa sổ huấn luyện cần có đủ lịch sử và nhãn tương lai liên tục. Nhãn tham chiếu được đếm độc lập trên video gốc.
+
+## 5. Một GRU cho vùng và toàn nút giao
+
+Thiết lập thử nghiệm ban đầu được đề xuất gồm tổng hợp mỗi phút, lịch sử 15 phút và dự báo số xe trung bình trong 3 phút tiếp theo. Các thông số này cần lựa chọn trên tập phát triển.
+
+Với Z vùng cố định, ghép lịch sử từng vùng và tổng vào một chuỗi đầu vào. GRU dùng chung tạo vector ẩn, lớp đầu ra trả Z dự báo vùng và một dự báo tổng, tất cả không âm. Giám sát loss vùng và loss tổng, chuẩn hóa mức đóng góp của hai phần trên tập huấn luyện. So sánh Huber hoặc MSE bằng dữ liệu xác thực.
+
+Khi cấu hình đáp ứng điều kiện phân hoạch ở mục 3, so sánh phương án dự báo vùng rồi cộng tổng với phương án dự báo tổng trực tiếp. Đánh giá lỗi từng vùng để tránh trường hợp các lỗi trái dấu triệt tiêu ở tổng.
+
+Khả năng hỗ trợ số vùng khác nhau là hướng mở rộng. Có thể dùng chung GRU cho từng vùng, tổng hợp ngữ cảnh từ các vùng còn lại bằng mean/sum pooling và dùng đầu ra tổng riêng. So sánh với cấu trúc số vùng cố định trước khi chọn. Cấu trúc linh hoạt đầu vào cần được đánh giá chuyển camera và thích nghi dữ liệu riêng.
+
+Huấn luyện ngoại tuyến, lưu trọng số, scaler và lược đồ đầu vào. Suy luận theo lịch tổng hợp. Công bố độ trễ từ nguồn tới kết quả và tuổi dự báo khi worker hoàn thành. So sánh GRU với giữ giá trị cuối, trung bình gần nhất và LSTM trên cùng dữ liệu.
+
+## 6. Hành vi dựa trên phương tiện lân cận
+
+Sử dụng cùng đầu ra tracker. Nhóm so sánh được chọn theo vị trí hiện tại, hướng, lớp phương tiện, chuyển động và chất lượng vết. Nhóm xuất phát hỗ trợ ngữ cảnh nhưng các xe từ cùng làn có thể rẽ khác hướng.
+
+Dùng trung vị và độ phân tán tốc độ của nhóm, kiểm tra độ lệch và thời gian duy trì. Ghi peer_count và insufficient_peers khi thiếu xe tham chiếu. So sánh với luật hiện có để kiểm tra tỷ lệ bỏ sót và cảnh báo nhầm khi cả nhóm tăng tốc hoặc chờ ùn tắc.
+
+Nhãn cảnh báo gồm nhanh/chậm tương đối, nghi ngược chiều theo hướng đã cấu hình và các tương tác cần xem lại. Đánh giá nguy cơ va chạm giữa các hướng cần xét cặp có đường đi hội tụ. Nếu dùng thời gian tới va chạm theo mét, cần hiệu chuẩn và đánh giá sai số vị trí. Tốc độ pixel phải được ghi đúng đơn vị và so sánh trong vùng có độ sâu ảnh phù hợp.
+
+Mỗi cảnh báo lưu xe liên quan, nhóm xuất phát, thời điểm, lý do, nhóm tham chiếu, chất lượng và clip. Chọn ngưỡng trên tập phát triển rồi giữ cố định khi chấm.
+
+## 7. Dashboard và vận hành
+
+Hiển thị tổng hiện tại, tổng dự báo, bảng từng vùng và thời điểm đích. Cho phép bật/tắt vạch, đa giác, lớp màu hiện tại, lớp màu dự báo và cảnh báo. Trạng thái hiển thị độc lập với xử lý nền.
+
+Vùng chồng lấn cần chế độ chọn một vùng hoặc bảng số đi kèm để người xem đọc đúng nguồn vào. Màu có chú giải và ngưỡng theo vùng được xác định từ dữ liệu phát triển. Hiển thị riêng mất quan sát, đang thu lịch sử và kết quả cũ.
+
+Pipeline vận hành dựa trên timestamp video, vị trí và chuyển động. Tín hiệu đèn và đồng hồ đếm ngược được loại khỏi đầu vào thiết kế cập nhật. Dashboard mô tả hiện tượng quan sát như tăng số xe, giảm số xe hoặc xe đứng yên, kèm bằng chứng khi đưa ra giải thích.
+
+## 8. Rà soát và đánh giá đóng góp
+
+| Rủi ro | Phép kiểm tra |
+| --- | --- |
+| Gán sai nguồn vào do che khuất hoặc mất ID | Chấm thủ công lượt cắt vạch, báo cáo đúng nhóm và unknown_origin |
+| Vùng chồng bị đếm hai lần | Kiểm tra xe chỉ có một nhóm nguồn, đối chiếu tổng theo ID duy nhất |
+| Count vùng thiếu liên hệ với đông vật lý | Hiển thị vị trí hiện tại và đối chiếu trực quan ảnh tại từng mức màu |
+| GRU học sai số tracker | Chấm số hiện diện thủ công trong các khoảng kiểm thử |
+| Quá ít phiên độc lập | Chia theo phiên/ngày trước khi tạo cửa sổ, công bố số giờ và số phiên |
+| Cảnh báo giảm nhờ bỏ qua nhiều xe | Báo cáo đồng thời recall, cảnh báo nhầm/giờ và độ phủ nhóm tham chiếu |
+| Đổi camera làm giảm chất lượng | Giữ lại camera/nút giao riêng để thử chuyển mô hình |
+
+Chỉ số dự báo chính gồm MAE/RMSE theo vùng và toàn nút, sai số khi tăng/giảm số xe, khả năng nhận ra vùng đông nhất. Đếm trung bình có thể là số thực. Với trường hợp mất nguồn, công bố số cửa sổ bị loại.
+
+Hiệu năng gồm FPS xử lý, độ trễ P50/P95 toàn pipeline, khung rơi, CPU/GPU/RAM và thời gian thiết lập camera. Thử bật đồng thời dự báo, cảnh báo và lưu clip trong phiên dài. Các chỉ số trước đây là pilot, cần chạy lại khi triển khai cấu trúc mới.
+
+So sánh đóng góp bằng các thí nghiệm cùng tập kiểm thử.
+
+1. Tổng lịch sử riêng so với tổng có thêm lịch sử nhóm nguồn vào.
+2. GRU so với LSTM và phương pháp cơ sở.
+3. Luật nhóm lân cận hiện tại so với nhóm cùng chuyển động.
+4. Mô hình dùng trực tiếp ở camera mới so với thích nghi bằng lượng dữ liệu công bố.
+
+## 9. Đối chiếu nghiên cứu
+
+Các thành phần đã có tiền lệ. Nghiên cứu Boadu kết hợp tracking, lọc không gian và GRU/LSTM nhưng dự báo vài bước khung hình từ telemetry tự động. Nghiên cứu dự báo mức làn đã mô hình hóa quan hệ giữa các làn. TraffiQ công bố lane analytics, heatmap và cảnh báo. Thiết kế cần chứng minh lợi ích bằng thử nghiệm nguồn vào, dự báo tổng và chất lượng cảnh báo trên giao thông hỗn hợp.
+
+- [Boadu, 2026](https://arxiv.org/abs/2610.14326)
+- [Dự báo nhiều tham số ở mức làn, 2026](https://www.sciencedirect.com/science/article/pii/S2324993526000576)
+- [Dự báo hàng chờ từng làn, 2026](https://pmc.ncbi.nlm.nih.gov/articles/PMC13766544/)
+- [TraffiQ](https://github.com/Varn1t/TraffiQ)
+
+Mức độ mới của tổ hợp và ưu thế chất lượng còn cần kiểm chứng. Thông tin về cấu trúc bài dự báo nhiều tham số dựa trên abstract đã truy cập trong phiên nghiên cứu.
+
+## 10. Thứ tự triển khai
+
+1. Chọn video, xác nhận đường bao và vạch/vùng, gán nhãn một đoạn kiểm tra.
+2. Xây trạng thái nguồn vào, hiện diện và unknown_origin, kiểm tra xe sát biên và mất vết.
+3. Xuất chuỗi vùng/tổng có coverage, rà soát thủ công trước khi huấn luyện.
+4. Chạy baseline và GRU ngoại tuyến, chấm trên phiên giữ riêng.
+5. Bổ sung nhóm lân cận theo chuyển động và chấm cảnh báo.
+6. Tích hợp worker dự báo cùng dashboard, đo pipeline đầy đủ.
+7. Chạy thử camera có số vùng/góc nhìn khác và công bố chi phí thích nghi.
+
+Các module có nền tái sử dụng gồm realtime.py, traffic_analytics.py, forecasting.py, flow_forecast.py, alert_evidence.py và bộ chấm trong evals. Cần sửa logic vùng chọn polygon đầu tiên và đích dự báo lượt cắt vạch cho phù hợp các định nghĩa mới. Xem bảng module trong phần thiết kế trước để tra chi tiết phụ thuộc.
+
+---
+
+## Thiết kế trước và bối cảnh tái sử dụng
+
+Nội dung dưới đây lưu phiên bản thiết kế trước cập nhật 26/11/2026. Các tham số 300 giây, luật tín hiệu và cơ chế vùng cũ được thay thế trong lần nâng cấp theo phần thiết kế được áp dụng phía trên.
+
 # Pipeline giám sát giao thông tại nút giao
 
 ## 1. Mục tiêu và phạm vi
@@ -65,7 +214,7 @@ Các cảnh báo nhanh/chậm tương đối và đổi hướng hiện có có 
 | Luật và trạng thái | Python, NumPy | Lưu hành trình, nhóm xe, thời gian duy trì và lý do cảnh báo |
 | Tổng hợp dữ liệu | NumPy trong luồng chạy, Pandas cho xử lý theo lô | Tạo chuỗi đều theo vùng và kiểm tra tệp đầu ra |
 | Dự báo | PyTorch GRU | Dự báo theo lịch từ lịch sử đủ chất lượng |
-| Dashboard | Streamlit và snapshot dùng chung có khóa ngắn | Hiển thị trạng thái, cảnh báo và dự báo theo chu kỳ làm mới |
+| Dashboard | Gradio + FastAPI MJPEG và snapshot dùng chung có khóa ngắn | Hiển thị trạng thái, cảnh báo và dự báo theo chu kỳ làm mới |
 | Bằng chứng | Bộ ghi CSV/JSONL và bộ mã hóa clip hiện có | Ghi theo phiên và phản ánh trạng thái xuất bằng chứng |
 | Backend tối ưu | TensorRT FP16 hoặc OpenVINO theo thiết bị | Đánh giá giảm thời gian detector cùng sai khác chất lượng |
 
@@ -293,7 +442,7 @@ Luồng realtime truyền kết quả trong bộ nhớ. Bộ ghi CSV và bộ m�
 | Tính toán | NumPy | Quỹ đạo, tốc độ ảnh và thống kê nhóm |
 | Tổng hợp ngoại tuyến | Pandas | Kiểm tra CSV, tạo tập dự báo và báo cáo |
 | Dự báo | PyTorch GRU | Học chuỗi số xe theo vùng |
-| Dashboard | Streamlit | Video, điều khiển, cảnh báo và dự báo |
+| Dashboard | Gradio + FastAPI MJPEG | Video, cấu hình vùng, điều khiển, cảnh báo và dự báo |
 | Tối ưu detector | TensorRT FP16 hoặc OpenVINO | Đo trên GPU NVIDIA hoặc CPU Intel tương ứng |
 
 YOLO11n hoặc YOLOv8n là ứng viên so sánh nếu detector hiện tại chậm. Chọn mô hình sau khi đo cả sai số trên xe máy và độ trễ toàn pipeline. Thử xuất và kiểm tra sai khác đầu ra trên phiên bản thư viện đã cài trước khi chọn backend. ByteTrack và bộ luật hình học chủ yếu chạy trên CPU.

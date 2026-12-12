@@ -6,7 +6,6 @@ from datetime import datetime, timezone
 from math import isfinite
 from pathlib import Path
 import platform
-import sys
 from time import perf_counter
 
 from evals.metrics import errors, event_scores
@@ -145,13 +144,12 @@ def main():
     if out.exists():
         parser.error(f"Output directory already exists: {out}")
 
-    sys.path.insert(0, str(PERSON_B / "app"))
     import cv2
     import pandas as pd
     import torch
     import ultralytics
-    from components.handoff_panel import detector_resource, run_video, video_info
-    from components.analytics_panel import validate_profile, zone_forecast
+    from src.video_analysis import run_video, video_info, zone_forecast
+    from src.traffic_analytics import validate_profile
 
     profile = validate_profile(json.loads(args.profile.read_text(encoding="utf-8-sig"))) if args.profile else None
     fps, _, size = video_info(video)
@@ -162,7 +160,6 @@ def main():
         calibrated=args.calibrated or video == DEMO, record=args.record,
         clock0="2000-01-01 00:00:00", processing_height=args.height,
         stride=args.stride, analytics_settings={"profile": profile},
-        model_loader=detector_resource.__wrapped__,
     )
     video_elapsed = perf_counter() - started
 

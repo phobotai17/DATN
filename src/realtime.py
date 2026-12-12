@@ -1,5 +1,7 @@
 """Background real-time traffic processing with a latest-frame buffer."""
 from collections import deque
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
 from datetime import datetime
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
@@ -7,6 +9,7 @@ from queue import Queue, Empty, Full
 from threading import Event, Lock, Thread
 from time import monotonic
 from tempfile import TemporaryDirectory
+import csv
 import json
 import math
 import os
@@ -15,16 +18,18 @@ import traceback
 import cv2
 import numpy as np
 
+from src.intersection_events import IntersectionEvents, supports_intersection_events
+from src.zone_editor import draw_zones_overlay
+
 
 class RealtimeSession:
     @classmethod
     def from_local_video(cls, source, root, **options):
-        folder = Path(os.environ.get("TRAFFIC_VIDEO_DIR") or Path(root)).resolve()
         path = Path(source.strip().strip('"').strip())
         try:
-            path = (folder / path).resolve()
-            if not path.is_relative_to(folder):
-                raise ValueError("Video phải nằm trong thư mục dự án hoặc TRAFFIC_VIDEO_DIR.")
+            if not path.is_absolute():
+                path = Path(os.environ.get("TRAFFIC_VIDEO_DIR") or root) / path
+            path = path.resolve()
             if path.suffix.lower() not in {".mp4", ".mov", ".avi", ".mkv", ".webm"} or not path.is_file():
                 raise ValueError("Không tìm thấy tệp video được hỗ trợ.")
         except (OSError, RuntimeError) as error:
@@ -32,7 +37,8 @@ class RealtimeSession:
         return cls(str(path), root, replay=True, **options)
 
     def __init__(self, source, root, *, replay=False, profile=None, analytics_options=None, frame_skip=None,
-                 count_labels=None, device="auto", max_seconds=None, output_dir=None, log_tracks=False):
+                 count_labels=None, device="auto", max_seconds=None, output_dir=None, log_tracks=False,
+                 export_trajectories=False, model_path=None, wrongway_enabled=False):
         self.source, self.root = source, Path(root)
         self.replay, self.profile = replay, profile
         self.analytics_options = dict(analytics_options or {})
@@ -44,8 +50,11 @@ class RealtimeSession:
         self.max_seconds = max_seconds
         self.output_dir = output_dir
         self.log_tracks = log_tracks
+        self.export_trajectories = export_trajectories
+        self.model_path = Path(model_path) if model_path else None
+        self.wrongway_enabled = bool(wrongway_enabled)
         self.decoded = self.skipped = 0
-        self.sampling_period = 1 / 20
+        self.sampling_period = 1 / 30
         self.stop_event = Event()
         self.capture_done = Event()
         self.frames = Queue(maxsize=1)
@@ -144,6 +153,7 @@ class RealtimeSession:
             from ultralytics import YOLO
             from src.traffic_analytics import TrafficAnalytics
             from src.alert_evidence import AlertEvidence
+            from src.condwell_service import predict_condwell_realtime
             from src.forecast_truth import forecast_errors
             package = self.root / "data/goi_ban_giao_B"
             spec = spec_from_file_location("realtime_traffic_pipeline", package / "src/traffic_pipeline.py")
@@ -154,15 +164,24 @@ class RealtimeSession:
                 device = "cuda:0" if torch.cuda.is_available() else "cpu"
             if device.startswith("cuda") and not torch.cuda.is_available():
                 raise ValueError("CUDA is unavailable.")
-            model = YOLO(str(package / "models/best_v2.pt"))
+            if self.model_path and self.model_path.is_file():
+                selected_model = self.model_path
+            elif device != "cpu" and (package / "models/best_v2.engine").is_file():
+                selected_model = package / "models/best_v2.engine"
+            else:
+                selected_model = package / "models/best_v2.pt"
+            model = YOLO(str(selected_model))
+            is_engine = selected_model.suffix.lower() == ".engine"
             # Benchmark actual inference before choosing the sampling period.
             timings = []
             for _ in range(4):
                 start = monotonic()
-                model.predict(np.zeros((384, 640, 3), np.uint8), imgsz=(384, 640),
-                              device=device, quantize=16 if device != "cpu" else None, verbose=False)
+                predict_kwargs = dict(imgsz=(384, 640), device=device, verbose=False)
+                if not is_engine and device != "cpu":
+                    predict_kwargs["quantize"] = 16
+                model.predict(np.zeros((384, 640, 3), np.uint8), **predict_kwargs)
                 timings.append(monotonic() - start)
-            period = max(1 / 20, float(np.median(timings[1:])) * 1.2)
+            period = max(1 / 30, float(np.median(timings[1:])) * 1.2)
             self.sampling_period = period
             self.publish(device=device, status="Đang chạy", benchmark_ms=1000 * np.median(timings[1:]))
             output = self.output_dir or self.root / "results/realtime" / datetime.now().strftime("%Y%m%d-%H%M%S-%f")
@@ -176,8 +195,32 @@ class RealtimeSession:
             error_sum = error_count = 0
             processed, last_sample, last_forecast, last_time = 0, -1, -1, -1.
             wall_start = monotonic()
-            with TemporaryDirectory() as temp, (output / "telemetry.jsonl").open("w", encoding="utf-8") as log:
+            with ExitStack() as files:
+                forecast_pool = files.enter_context(ThreadPoolExecutor(max_workers=1))
+                forecast_future = None
+                latest_condwell = None
+                temp = files.enter_context(TemporaryDirectory())
+                log = files.enter_context((output / "telemetry.jsonl").open("w", encoding="utf-8"))
+                trajectories = None
+                intersection_events = None
+                if self.export_trajectories:
+                    trajectory_path = output / "trajectories.csv"
+                    trajectory_file = files.enter_context(trajectory_path.open("w", newline="", encoding="utf-8-sig"))
+                    trajectories = csv.writer(trajectory_file)
+                    trajectories.writerow(("time_s", "track_id", "vehicle_class", "x", "y",
+                                           "quality", "origin_zone_id", "entry_lane_id", "presence_zone"))
+                    zones = (self.profile or {}).get("zones", {})
+                    lanes = {zone["zone_id"]: zone.get("entry_lane_id") for zone in zones} if isinstance(zones, list) else {}
+                    self.publish(trajectory_csv=str(trajectory_path))
+                    if supports_intersection_events(self.profile):
+                        event_path = output / "intersection_events.csv"
+                        event_file = files.enter_context(event_path.open("w", newline="", encoding="utf-8"))
+                        intersection_events = IntersectionEvents(
+                            event_file, self.profile, self.analytics_options.get("max_gap", 1.5))
+                        self.publish(intersection_events_csv=str(event_path))
                 pipe = engine = None
+                pipe_fps = None
+                last_pipe_frame = -1
                 last_seen = {}
                 while not self.stop_event.is_set():
                     if monotonic() - self.last_viewed > 120:
@@ -200,15 +243,35 @@ class RealtimeSession:
                             raise ValueError("Kích thước cấu hình phải khớp video nguồn.")
                         engine = TrafficAnalytics(profile, **self.analytics_options)
                         scale = min(1., 640 / w, 384 / h)
-                        pipe = module.TrafficPipeline(str(package / "models/best_v2.pt"),
-                            cfg={"wrongway_enabled": False, "count_line_y": int(h*.55),
-                                 "device": device, "half": device != "cpu", "stride": 1,
+                        sx, sy = w / 1920.0, h / 1080.0
+                        scaled_line_pts = [
+                            (int(round(px * sx)), int(round(py * sy)))
+                            for px, py in ((80, 955), (1280, 410), (1600, 250), (1919, 80))
+                        ]
+                        pipe = module.TrafficPipeline(str(selected_model),
+                            cfg={"wrongway_enabled": self.wrongway_enabled, "count_line_y": int(h*.55),
+                                 "line_pts": scaled_line_pts,
+                                 "min_h": max(18, int(round(75 * sy))),
+                                 "far_y": int(round(225 * sy)),
+                                 "device": device, "half": (device != "cpu") and not is_engine, "stride": 1,
                                  "imgsz": (384, 640),
                                  "inference_size": (max(2, int(w*scale)), max(2, int(h*scale)))},
                             tracker_yaml=str(Path(temp) / "tracker.yaml"), model=model)
-                        pipe._setup_fps(1000)
-                    result = pipe.process_frame(frame, round(timestamp*1000), annotate=True)
+                        source_fps = float(self.latest.get("source_fps") or 30.0)
+                        pipe_fps = max(5.0, min(source_fps, 1.0 / period))
+                        pipe._setup_fps(pipe_fps)
+                    frame_idx = max(last_pipe_frame + 1, round(timestamp * pipe_fps))
+                    last_pipe_frame = frame_idx
+                    result = pipe.process_frame(frame, frame_idx, annotate=True)
                     measurement = engine.update(timestamp, result["tracks"])
+                    if intersection_events is not None:
+                        intersection_events.update(timestamp, measurement["tracks"])
+                    if trajectories is not None:
+                        for track in measurement["tracks"]:
+                            origin = track.get("origin_zone_id")
+                            trajectories.writerow((timestamp, track["track_id"], track["loai"],
+                                                   track["x"], track["y"], track["quality"], origin,
+                                                   lanes.get(origin), track.get("presence_zone")))
                     last_time = timestamp
                     for row in result["tracks"]:
                         last_seen[row["track_id"]] = timestamp
@@ -218,7 +281,19 @@ class RealtimeSession:
                             getattr(pipe, name).pop(tid, None)
                         pipe.counted.discard(tid)
                         del last_seen[tid]
-                    alerts.extend(measurement["alerts"])
+                    ww_alerts = []
+                    for ww_alert in result.get("new_alerts", []):
+                        if isinstance(ww_alert, dict):
+                            ww_alerts.append({
+                                "time_s": round(timestamp, 2),
+                                "event": ww_alert.get("type", "wrong_way"),
+                                "type": ww_alert.get("type", "wrong_way"),
+                                "track_id": ww_alert.get("track_id"),
+                                "zone": ww_alert.get("zone", ww_alert.get("vung", "road")),
+                                "detail": ww_alert.get("detail", f"Đi ngược chiều (góc {ww_alert.get('goc', '?')}°)"),
+                            })
+                    frame_alerts = [*measurement["alerts"], *ww_alerts]
+                    alerts.extend(frame_alerts)
                     history_changed = int(timestamp) != last_sample
                     if history_changed:
                         history.extend(measurement["zones"])
@@ -230,13 +305,37 @@ class RealtimeSession:
                             errors = forecast_errors(forecast, self.count_labels)
                             error_sum += sum(errors)
                             error_count += len(errors)
+                        if forecast_future is not None and forecast_future.done():
+                            try:
+                                res = forecast_future.result()
+                                if res is not None:
+                                    latest_condwell = res
+                            except Exception:
+                                pass
+                            forecast_future = None
                         if int(timestamp)//60 > last_forecast:
+                            if intersection_events is not None and intersection_events.rows and forecast_future is None and timestamp >= 1200:
+                                forecast_future = forecast_pool.submit(
+                                    predict_condwell_realtime,
+                                    list(intersection_events.rows),
+                                    current_time_s=timestamp,
+                                )
+                            method = "Baseline 60s (warmup)"
                             values = {}
-                            for zone in totals:
-                                recent = [z["total"] for z in history
-                                          if z["zone"] == zone and z["time_s"] > timestamp-60]
-                                values[zone] = float(np.mean(recent))
-                            forecasts.append({"origin": last_sample, "target": last_sample+300, "values": values})
+                            if latest_condwell is not None:
+                                method = "ConDwell-GRU"
+                                values["intersection"] = latest_condwell
+                            else:
+                                for zone in totals:
+                                    recent = [z["total"] for z in history
+                                              if z["zone"] == zone and z["time_s"] > timestamp-60]
+                                    values[zone] = float(np.mean(recent))
+                            forecasts.append({
+                                "origin": last_sample,
+                                "target": last_sample + 180,
+                                "method": method,
+                                "values": values,
+                            })
                             last_forecast = int(timestamp)//60
                             self.publish(forecast=forecasts[-1])
                             new_forecast = forecasts[-1]
@@ -245,17 +344,23 @@ class RealtimeSession:
                     else:
                         new_forecast = None
                     telemetry = {"time_s": timestamp, "zones": measurement["zones"],
-                                 "alerts": measurement["alerts"], "crossings": result["new_events"],
+                                 "alerts": frame_alerts, "crossings": result["new_events"],
                                  "movements": list(engine.movements), "forecast": new_forecast}
+                    if "intersection" in measurement:
+                        telemetry["intersection"] = measurement["intersection"]
                     if self.log_tracks:
                         telemetry["tracks"] = result["tracks"]
+                        if "intersection" in measurement:
+                            telemetry["origins"] = {r["track_id"]: r["origin_zone_id"] for r in measurement["tracks"]}
                     pipe.events.clear()
                     pipe.alerts.clear()
                     engine.alerts.clear()
                     engine.movements.clear()
-                    display = result["annotated"]
-                    for zone, polygon in engine.polygons["zones"].items():
-                        cv2.polylines(display, [polygon.astype(np.int32)], True, (0, 210, 255), 2)
+                    display = (
+                        draw_zones_overlay(result["annotated"], engine.profile, fill_alpha=0.10)
+                        if self.profile is not None
+                        else result["annotated"]
+                    )
                     active = {event["track_id"] for event in alerts if timestamp-event["time_s"] <= 3}
                     parked = {row["track_id"] for row in measurement["tracks"] if row["parked"]}
                     for row in result["tracks"]:
@@ -266,9 +371,9 @@ class RealtimeSession:
                                         cv2.FONT_HERSHEY_SIMPLEX, .7, (0, 0, 255), 2)
                     scale = min(1., 960/display.shape[1])
                     display = cv2.resize(display, (int(display.shape[1]*scale), int(display.shape[0]*scale)))
-                    evidence.update(timestamp, display, result["tracks"], measurement["alerts"], frame.shape)
+                    evidence.update(timestamp, display, result["tracks"], frame_alerts, frame.shape)
                     elapsed = monotonic()-started
-                    period = .9*period + .1*max(1/20, elapsed*1.15)
+                    period = .9*period + .1*max(1/30, elapsed*1.15)
                     self.sampling_period = period
                     processed += 1
                     latency.append(monotonic()-arrived)
@@ -279,6 +384,7 @@ class RealtimeSession:
                         skipped=self.skipped, decoded=self.decoded,
                         processed_fps=processed/max(monotonic()-wall_start, .001),
                         latency_ms=latency[-1]*1000, p95_ms=float(np.percentile(latency, 95))*1000,
+                        intersection=measurement.get("intersection"),
                         sampling_fps=1/period, zones=measurement["zones"], alerts=list(alerts),
                         crossings={direction: sum(counts.values())
                                    for direction, counts in pipe.counts.items()},

@@ -1,0 +1,39 @@
+{
+  "status": "Đã dừng",
+  "processed": 9593,
+  "time_s": 897.5850341583988,
+  "device": "cuda:0",
+  "benchmark_ms": 30.99999999994907,
+  "log_dir": "D:\\code\\DATN\\.publish-datn\\person_b\\results\\realtime\\camchinh-20261203-092336-790458",
+  "evidence_csv": "D:\\code\\DATN\\.publish-datn\\person_b\\results\\realtime\\camchinh-20261203-092336-790458\\violations.csv",
+  "trajectory_csv": "D:\\code\\DATN\\.publish-datn\\person_b\\results\\realtime\\camchinh-20261203-092336-790458\\trajectories.csv",
+  "intersection_events_csv": "D:\\code\\DATN\\.publish-datn\\person_b\\results\\realtime\\camchinh-20261203-092336-790458\\intersection_events.csv",
+  "source_fps": 32.45040736147111,
+  "frame_skip": null,
+  "forecast": {
+    "origin": 840,
+    "target": 1140,
+    "values": {
+      "near": 0.5,
+      "far": 0.0,
+      "right": 0.06666666666666667
+    }
+  },
+  "dropped": 13,
+  "skipped": 19523,
+  "decoded": 29129,
+  "processed_fps": 10.685424359381349,
+  "latency_ms": 61.99999999989814,
+  "p95_ms": 78.050000000394,
+  "intersection": {
+    "total": 4,
+    "unknown_origin": 4
+  },
+  "sampling_fps": 14.149741779459596,
+  "crossings": {
+    "toward": 532,
+    "away": 348
+  },
+  "forecast_mae": null,
+  "forecast_samples": 0
+}

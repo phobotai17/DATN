@@ -12,10 +12,16 @@ def validate_profile(profile):
     size = np.asarray(p.get('frame_size', []), dtype=float)
     if size.shape != (2,) or not np.isfinite(size).all() or (size <= 0).any():
         raise ValueError('frame_size must contain positive width and height.')
+    zones = p.get('zones', {})
+    if isinstance(zones, list):
+        from src.origin_zones import OriginZoneCounter
+        OriginZoneCounter(p)
+        zones = {zone['zone_id']: zone['polygon'] for zone in zones}
     for field in ('zones', 'entry_gates', 'exit_gates', 'parking_zones'):
-        if not isinstance(p.get(field, {}), dict):
+        shapes = zones if field == 'zones' else p.get(field, {})
+        if not isinstance(shapes, dict):
             raise ValueError(f'{field} must map names to polygons.')
-        for name, vertices in p.get(field, {}).items():
+        for name, vertices in shapes.items():
             poly = np.asarray(vertices, dtype=np.float32)
             if (not name or poly.ndim != 2 or poly.shape[1] != 2 or len(poly) < 3
                     or not np.isfinite(poly).all() or (poly < 0).any()
@@ -31,7 +37,7 @@ def validate_profile(profile):
         raise ValueError('directions must be an object keyed by zone name.')
     for name, vector in p.get('directions', {}).items():
         v = np.asarray(vector, float)
-        if name not in p['zones'] or v.shape != (2,) or not np.isfinite(v).all() or np.linalg.norm(v) == 0:
+        if name not in zones or v.shape != (2,) or not np.isfinite(v).all() or np.linalg.norm(v) == 0:
             raise ValueError('directions must contain nonzero image-space vectors for named zones.')
     return p
 
@@ -41,7 +47,13 @@ class TrafficAnalytics:
                  mad_multiplier=3.5, peer_radius=.15, max_gap=1.5):
         self.profile = validate_profile(profile)
         self.size = np.array(self.profile['frame_size'], float)
-        self.polygons = {key: {name: np.asarray(poly, np.float32) for name, poly in self.profile.get(key, {}).items()}
+        shapes = dict(self.profile)
+        self.origin_counter = None
+        if isinstance(shapes['zones'], list):
+            from src.origin_zones import OriginZoneCounter
+            self.origin_counter = OriginZoneCounter(self.profile, max_gap_s=max_gap)
+            shapes['zones'] = {z['zone_id']: z['polygon'] for z in shapes['zones']}
+        self.polygons = {key: {name: np.asarray(poly, np.float32) for name, poly in shapes.get(key, {}).items()}
                          for key in ('zones', 'entry_gates', 'exit_gates', 'parking_zones')}
         self.h = self.profile.get('homography')
         self.unit = 'km/h' if self.h is not None else 'px/s'
@@ -217,9 +229,15 @@ class TrafficAnalytics:
             if tid not in seen:
                 s['candidate'] = s['wrong_since'] = s['stopped_since'] = None
                 s['curb_stop'] = s['curb_turn'] = None
+        occupancy = None
+        if self.origin_counter is not None:
+            occupancy = self.origin_counter.update(t, {r['track_id']: (r['x'], r['y']) for r in measured})
+            for r in measured:
+                r['origin_zone_id'] = occupancy['origins'][r['track_id']]
+                r['presence_zone'] = occupancy['present'].get(r['track_id'])
         zones = []
         for name in self.polygons['zones']:
-            inside = [r for r in measured if r['zone'] == name]
+            inside = [r for r in measured if r.get('presence_zone', r['zone']) == name]
             counts = Counter(r['loai'] for r in inside)
             zones.append(dict(time_s=t, zone=name, total=len(inside), stopped=sum(r['dwell_s'] >= 2 for r in inside),
                               parked=sum(r['parked'] for r in inside),
@@ -227,4 +245,7 @@ class TrafficAnalytics:
         self.alerts.extend(new_alerts)
         for r in measured:
             r.pop('heading')
-        return dict(zones=zones, tracks=measured, alerts=new_alerts)
+        result = dict(zones=zones, tracks=measured, alerts=new_alerts)
+        if occupancy is not None:
+            result['intersection'] = dict(total=occupancy['total'], unknown_origin=occupancy['unknown_origin'])
+        return result
