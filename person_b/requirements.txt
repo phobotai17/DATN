@@ -22,4 +22,3 @@ pillow>=10.0
 imageio-ffmpeg>=0.6
 psutil
 lap>=0.5.12
-yt-dlp
