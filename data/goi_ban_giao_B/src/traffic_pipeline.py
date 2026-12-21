@@ -8,10 +8,10 @@ import cv2
 import numpy as np
 
 TRACKER_YAML_TEXT = """tracker_type: bytetrack
-track_high_thresh: 0.30
+track_high_thresh: 0.25
 track_low_thresh: 0.10
 new_track_thresh: 0.35
-track_buffer: 45
+track_buffer: 30
 match_thresh: 0.8
 fuse_score: True
 """
@@ -31,9 +31,9 @@ model: auto
 """
 
 DEFAULT_CFG = dict(
-    imgsz=960, stride=2, yolo_conf=0.20, yolo_iou=0.5,
-    min_conf=[0.30, 0.30, 0.55, 0.45],              # xe_hoi, xe_may, xe_tai, bus
-    count_line_y=600, min_age=3, asp_fix=1.45,
+    imgsz=960, stride=2, yolo_conf=0.10, yolo_iou=0.7,
+    min_conf=[0.10] * 4,  # Keep low-score matches for existing IDs.
+    count_line_y=600, min_age=3, asp_fix=None,
     line_pts=[(80, 955), (1280, 410), (1600, 250), (1919, 80)],
     win_s=1.0, persist_s=0.6, ang_thr=165, ang_cont=135, neutral_max=40,
     min_move_frac=0.15, min_move_px=15, min_consist=0.70, jump_frac=0.5,
@@ -222,9 +222,9 @@ class TrafficPipeline:
                 w, h = x2 - x1, max(y2 - y1, 1.0)
                 self.votes[tid][int(cls[k])] += float(conf[k])
                 cname = self.names[self.votes[tid].most_common(1)[0][0]]
-                if not (x1 <= 5 or x2 >= frame_width - 6 or y1 <= 5 or y2 >= frame_height - 5):
+                if c.get("asp_fix") and not (x1 <= 5 or x2 >= frame_width - 6 or y1 <= 5 or y2 >= frame_height - 5):
                     self.asp[tid].append(h / max(w, 1.0))
-                if not c.get("botsort") and cname in ("xe_tai", "bus") and len(self.asp[tid]) >= 3 and np.median(self.asp[tid]) > c["asp_fix"]:
+                if c.get("asp_fix") and not c.get("botsort") and cname in ("xe_tai", "bus") and len(self.asp[tid]) >= 3 and np.median(self.asp[tid]) > c["asp_fix"]:
                     cname = "xe_may"                       # xe máy chở 2 người bị nhầm là xe tải
                 self.age[tid] += 1
                 by = y2

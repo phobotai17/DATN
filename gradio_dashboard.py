@@ -400,7 +400,7 @@ def editor_export_json(editor_state, json_text):
 # Realtime session & analytics callbacks
 # ---------------------------------------------------------------------------
 
-def start_session(kind, upload, path, webcam, camera_url, skip, model_path, wrongway_enabled, profile_text, labels, token, tracker="botsort"):
+def start_session(kind, upload, path, webcam, camera_url, skip, model_path, wrongway_enabled, profile_text, labels, token, tracker="bytetrack"):
     previous = workers.get(token)
     if previous and previous.thread.is_alive():
         raise gr.Error("Dừng phiên hiện tại trước khi mở nguồn mới.")
@@ -725,8 +725,8 @@ def build_dashboard():
                         with gr.Row():
                             skip = gr.Dropdown([("Tự động", None), ("0", 0), ("1", 1), ("2", 2), ("3", 3)],
                                                value=None, label="Bỏ khung hình")
-                            tracker = gr.Dropdown([("BoT-SORT + Class Voting", "botsort"), ("ByteTrack", "bytetrack")],
-                                                  value="botsort", label="Theo dõi phương tiện")
+                            tracker = gr.Dropdown([("ByteTrack + Class Voting", "bytetrack"), ("BoT-SORT + Class Voting", "botsort")],
+                                                  value="bytetrack", label="Theo dõi phương tiện")
                             wrongway_chk = gr.Checkbox(value=False, label="Phát hiện ngược chiều và lấn làn")
                         profile_upload = gr.File(label="Tải lên file cấu hình vùng (.json)", file_types=[".json"])
                         profile_preset = gr.Dropdown(
