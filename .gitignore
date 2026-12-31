@@ -5,5 +5,7 @@ __pycache__/
 runs/
 *.mp4
 docs/*.md
-docs/figures/
+docs/figures/*
+!docs/figures/traffic_architecture.png
+!docs/figures/condwell_gru_architecture.png
 scripts/compare_bytetrack_clips.py
