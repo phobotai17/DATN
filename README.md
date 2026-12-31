@@ -23,7 +23,6 @@ Dùng Python 3.11 và mở PowerShell tại thư mục gốc dự án. Nếu dù
 
 ```powershell
 py -3.11 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt -r data/goi_ban_giao_B/requirements.txt
 .\.venv\Scripts\python.exe gradio_dashboard.py
 ```
 
