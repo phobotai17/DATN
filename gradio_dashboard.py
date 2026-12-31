@@ -4,6 +4,7 @@ import argparse
 import asyncio
 import json
 import os
+import re
 import tempfile
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -38,7 +39,6 @@ ROOT = Path(__file__).resolve().parent
 DEMO = ROOT / "data/goi_ban_giao_B/demo/clip_ngc.mp4"
 MODELS_DIR = ROOT / "data/goi_ban_giao_B/models"
 VIDEO_EXTENSIONS = {".mp4", ".mov", ".avi", ".mkv", ".webm"}
-IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
 UPLOAD, LOCAL, CAMERA, WEBCAM, DEMO_SOURCE = (
     "Tải video", "Video trên máy", "Camera RTSP/HTTP", "Webcam", "Video demo"
 )
@@ -78,23 +78,6 @@ def available_profiles():
         *sorted((ROOT / "results/realtime").glob("*/camera_profile.json")),
     ]
     return [(p.relative_to(ROOT).as_posix(), str(p)) for p in candidates if p.is_file()]
-
-
-def load_profile_preset(preset_path):
-    if not preset_path or not Path(preset_path).is_file():
-        return gr.skip()
-    return Path(preset_path).read_text(encoding="utf-8-sig")
-
-
-def load_uploaded_profile_json(json_file):
-    if not json_file:
-        return gr.skip()
-    try:
-        text = Path(json_file).read_text(encoding="utf-8-sig")
-        validated = parse_profile_json(text)
-        return json.dumps(validated, ensure_ascii=False, indent=2)
-    except (ValueError, OSError, KeyError, json.JSONDecodeError) as error:
-        raise gr.Error(f"File JSON cấu hình vùng không hợp lệ: {error}") from error
 
 
 def _resolve_video_source(kind, upload, path, webcam, camera_url):
@@ -178,7 +161,19 @@ def release_worker(token):
         worker.stop()
 
 
-def discover_gate_profile(traj_file, width, height, clusters):
+def _profile_has_polygons(profile: dict | None) -> bool:
+    if not isinstance(profile, dict):
+        return False
+    rows, _ = summarize_profile_zones(profile)
+    return len(rows) > 0
+
+
+def _sanitize_export_stem(source_name: str) -> str:
+    cleaned = re.sub(r"[^A-Za-z0-9_-]+", "_", (source_name or "").strip()).strip("_")
+    return f"zones_{cleaned}" if cleaned else "camera_profile"
+
+
+def discover_gate_profile(traj_file, width, height, clusters, editor_state=None, draft_name=""):
     default_traj = ROOT / "results/realtime/camchinh-20261203-092336-790458/trajectories.csv"
     csv_path = Path(traj_file) if traj_file else default_traj
     if not csv_path.is_file():
@@ -199,16 +194,22 @@ def discover_gate_profile(traj_file, width, height, clusters):
         }
         msg = (f"Đã đề xuất {len(result.get('entry_gates', {}))} cổng vào, "
                f"{len(result.get('exit_gates', {}))} cổng ra từ {result.get('usable_tracks', 0)} track hợp lệ.")
-        return json.dumps(profile_obj, ensure_ascii=False, indent=2), msg
+        state = dict(editor_state or {})
+        state["profile"] = profile_obj
+        state["draft"] = []
+        if state.get("frame_size") is None:
+            state["frame_size"] = (w, h)
+        outputs = _render_editor_outputs(state, draft_name=draft_name, message=msg, show_canvas=True)
+        return (*outputs, msg)
     except (ValueError, OSError, KeyError) as error:
         raise gr.Error(f"Không đề xuất được cổng: {error}") from error
 
 
 # ---------------------------------------------------------------------------
-# Visual Zone Editor callbacks
+# Visual Zone Editor callbacks (inline on Realtime preview)
 # ---------------------------------------------------------------------------
 
-def _render_editor_outputs(editor_state, draft_name="", message=""):
+def _render_editor_outputs(editor_state, draft_name="", message="", show_canvas=True):
     frame_bgr = editor_state.get("frame_bgr")
     profile = editor_state.get("profile")
     draft = editor_state.get("draft", [])
@@ -219,59 +220,105 @@ def _render_editor_outputs(editor_state, draft_name="", message=""):
         preview_rgb = None
     rows, choices = summarize_profile_zones(profile)
     zones_table = pd.DataFrame(rows, columns=["Tên vùng", "Loại", "Số đỉnh"])
-    json_text = json.dumps(profile, ensure_ascii=False, indent=2) if profile else ""
+    json_text = json.dumps(profile, ensure_ascii=False, indent=2) if _profile_has_polygons(profile) else ""
     delete_update = gr.update(choices=choices, value=choices[0] if choices else None)
-    return editor_state, preview_rgb, zones_table, delete_update, json_text, message
+    canvas_update = gr.update(value=preview_rgb, visible=show_canvas)
+    live_preview_update = gr.update(visible=not show_canvas)
+    return editor_state, canvas_update, live_preview_update, zones_table, delete_update, json_text, message
 
 
-def _load_frame_into_editor(frame_bgr, w, h, editor_state, existing_profile_text, draft_name):
+def _load_frame_into_editor(frame_bgr, w, h, editor_state, existing_profile_text, draft_name, source_name=""):
     state = dict(editor_state or {})
     state["frame_bgr"] = frame_bgr
     state["frame_size"] = (w, h)
     state["draft"] = []
+    if source_name:
+        state["source_name"] = source_name
     profile = state.get("profile")
-    if not profile and (existing_profile_text or "").strip():
+    if not _profile_has_polygons(profile) and (existing_profile_text or "").strip():
         try:
-            parsed = json.loads(existing_profile_text.strip().removeprefix("\ufeff"))
+            parsed = parse_profile_json(existing_profile_text)
             if isinstance(parsed, dict):
                 profile = parsed
         except Exception:
             profile = None
-    state["profile"] = normalize_editable_profile(profile, (w, h))
-    state["profile"]["frame_size"] = [w, h]
-    msg = f"Đã nạp khung hình {w}×{h} px. Nhấp chuột lên ảnh để chấm đỉnh đa giác hoặc tải file JSON."
-    return _render_editor_outputs(state, draft_name=draft_name, message=msg)
+    size_note = ""
+    if _profile_has_polygons(profile):
+        prev_size = profile.get("frame_size")
+        if prev_size and tuple(int(v) for v in prev_size) != (w, h):
+            size_note = f" (Lưu ý: cấu hình vùng hiện tại dùng frame_size {prev_size}, khác khung hình mới {[w, h]}.)"
+        state["profile"] = normalize_editable_profile(profile, (w, h))
+    else:
+        state["profile"] = {"frame_size": [w, h], "zones": {}}
+    msg = f"Đã nạp khung hình preview {w}×{h} px. Nhấp chuột trực tiếp lên ảnh để chấm đỉnh đa giác (tối thiểu 3 điểm).{size_note}"
+    return _render_editor_outputs(state, draft_name=draft_name, message=msg, show_canvas=True)
+
+
+def _source_label(kind, source) -> str:
+    if isinstance(source, int):
+        return f"webcam_{source}"
+    if isinstance(source, str) and source.startswith(("rtsp://", "rtsps://", "http://", "https://")):
+        return "camera_stream"
+    try:
+        return Path(str(source)).stem
+    except Exception:
+        return ""
 
 
 def editor_grab_from_realtime(kind, upload, path, webcam, camera_url, editor_state, profile_text, draft_name):
     try:
         source, _ = _resolve_video_source(kind, upload, path, webcam, camera_url)
         frame_bgr, w, h = grab_reference_frame(source)
-        return _load_frame_into_editor(frame_bgr, w, h, editor_state, profile_text, draft_name)
+        return _load_frame_into_editor(
+            frame_bgr, w, h, editor_state, profile_text, draft_name, source_name=_source_label(kind, source)
+        )
     except (ValueError, OSError) as error:
+        if editor_state and editor_state.get("frame_bgr") is not None:
+            return _render_editor_outputs(
+                editor_state,
+                draft_name=draft_name,
+                message=f"Đang dùng lại khung hình preview hiện có ({error}).",
+                show_canvas=True,
+            )
         raise gr.Error(str(error)) from error
 
 
-def editor_upload_media(media_file, editor_state, profile_text, draft_name):
-    if not media_file:
-        return gr.skip(), gr.skip(), gr.skip(), gr.skip(), gr.skip(), gr.skip()
+def editor_auto_preview_upload(upload, editor_state, profile_text, draft_name):
+    if not upload:
+        return (gr.skip(),) * 7
     try:
-        frame_bgr, w, h = grab_reference_frame(media_file)
-        return _load_frame_into_editor(frame_bgr, w, h, editor_state, profile_text, draft_name)
-    except (ValueError, OSError) as error:
-        raise gr.Error(str(error)) from error
+        frame_bgr, w, h = grab_reference_frame(upload)
+        return _load_frame_into_editor(
+            frame_bgr, w, h, editor_state, profile_text, draft_name, source_name=Path(str(upload)).stem
+        )
+    except (ValueError, OSError):
+        return (gr.skip(),) * 7
+
+
+def on_source_kind_change(kind, editor_state, profile_text, draft_name):
+    vis = tuple(gr.update(visible=kind == value) for value in (UPLOAD, LOCAL, WEBCAM, CAMERA))
+    if kind == DEMO_SOURCE and DEMO.is_file():
+        try:
+            frame_bgr, w, h = grab_reference_frame(str(DEMO))
+            ed = _load_frame_into_editor(
+                frame_bgr, w, h, editor_state, profile_text, draft_name, source_name=DEMO.stem
+            )
+            return (*vis, *ed)
+        except (ValueError, OSError):
+            pass
+    return (*vis, *(gr.skip(),) * 7)
 
 
 def editor_canvas_click(editor_state, draft_name, evt: gr.SelectData):
     state = dict(editor_state or {})
     if state.get("frame_bgr") is None:
-        raise gr.Error("Hãy nạp khung hình từ nguồn video hoặc tải ảnh trước khi chấm điểm.")
+        raise gr.Error("Hãy chọn video hoặc bấm 'Nạp khung hình preview' trước khi chấm điểm vẽ vùng.")
     x, y = int(evt.index[0]), int(evt.index[1])
     draft = list(state.get("draft", []))
     draft.append([x, y])
     state["draft"] = draft
     msg = f"Đã chấm điểm #{len(draft)} tại ({x}, {y}). Cần tối thiểu 3 điểm rồi bấm 'Lưu vùng này'."
-    return _render_editor_outputs(state, draft_name=draft_name, message=msg)
+    return _render_editor_outputs(state, draft_name=draft_name, message=msg, show_canvas=True)
 
 
 def editor_undo_point(editor_state, draft_name):
@@ -283,19 +330,19 @@ def editor_undo_point(editor_state, draft_name):
         msg = f"Đã hoàn tác điểm ({removed[0]}, {removed[1]}). Còn {len(draft)} điểm nháp."
     else:
         msg = "Chưa có điểm nháp để hoàn tác."
-    return _render_editor_outputs(state, draft_name=draft_name, message=msg)
+    return _render_editor_outputs(state, draft_name=draft_name, message=msg, show_canvas=True)
 
 
 def editor_clear_draft(editor_state, draft_name):
     state = dict(editor_state or {})
     state["draft"] = []
-    return _render_editor_outputs(state, draft_name=draft_name, message="Đã xóa các điểm nháp hiện tại.")
+    return _render_editor_outputs(state, draft_name=draft_name, message="Đã xóa các điểm nháp hiện tại.", show_canvas=True)
 
 
 def editor_save_polygon(editor_state, zone_name, zone_kind):
     state = dict(editor_state or {})
     if state.get("frame_size") is None:
-        raise gr.Error("Hãy nạp khung hình tham chiếu trước.")
+        raise gr.Error("Hãy chọn video hoặc nạp khung hình preview trước.")
     try:
         updated = add_polygon_to_profile(
             state.get("profile"),
@@ -306,8 +353,8 @@ def editor_save_polygon(editor_state, zone_name, zone_kind):
         )
         state["profile"] = updated
         state["draft"] = []
-        msg = f"Đã lưu vùng '{zone_name.strip()}' ({zone_kind})."
-        return _render_editor_outputs(state, draft_name=zone_name, message=msg)
+        msg = f"Đã lưu vùng '{zone_name.strip()}' ({zone_kind}). Có thể vẽ thêm vùng khác, xuất JSON hoặc bấm 'Bắt đầu'."
+        return _render_editor_outputs(state, draft_name=zone_name, message=msg, show_canvas=True)
     except (ValueError, KeyError) as error:
         raise gr.Error(str(error)) from error
 
@@ -315,9 +362,9 @@ def editor_save_polygon(editor_state, zone_name, zone_kind):
 def editor_delete_polygon(editor_state, target, draft_name):
     state = dict(editor_state or {})
     if not target:
-        return _render_editor_outputs(state, draft_name=draft_name, message="Chọn vùng cần xóa.")
+        return _render_editor_outputs(state, draft_name=draft_name, message="Chọn vùng cần xóa.", show_canvas=True)
     state["profile"] = delete_polygon_from_profile(state.get("profile"), target)
-    return _render_editor_outputs(state, draft_name=draft_name, message=f"Đã xóa vùng '{target}'.")
+    return _render_editor_outputs(state, draft_name=draft_name, message=f"Đã xóa vùng '{target}'.", show_canvas=True)
 
 
 def editor_clear_all(editor_state, draft_name):
@@ -325,12 +372,12 @@ def editor_clear_all(editor_state, draft_name):
     size = state.get("frame_size") or (1920, 1080)
     state["profile"] = {"frame_size": [int(size[0]), int(size[1])], "zones": {}}
     state["draft"] = []
-    return _render_editor_outputs(state, draft_name=draft_name, message="Đã xóa toàn bộ các vùng đã vẽ.")
+    return _render_editor_outputs(state, draft_name=draft_name, message="Đã xóa toàn bộ các vùng đã vẽ.", show_canvas=True)
 
 
 def editor_load_json_file(json_file, editor_state, draft_name):
     if not json_file:
-        return gr.skip(), gr.skip(), gr.skip(), gr.skip(), gr.skip(), gr.skip()
+        return (gr.skip(),) * 7
     try:
         text = Path(json_file).read_text(encoding="utf-8-sig")
         parsed = parse_profile_json(text)
@@ -344,13 +391,13 @@ def editor_load_json_file(json_file, editor_state, draft_name):
     size_note = ""
     if state.get("frame_bgr") is not None and tuple(int(v) for v in parsed["frame_size"]) != tuple(state["frame_size"]):
         size_note = f" (Lưu ý: frame_size JSON là {parsed['frame_size']}, khung hình hiện tại là {list(state['frame_size'])})"
-    msg = f"Đã tải cấu hình từ {Path(json_file).name}.{size_note}"
-    return _render_editor_outputs(state, draft_name=draft_name, message=msg)
+    msg = f"Đã nạp cấu hình từ {Path(json_file).name}.{size_note}"
+    return _render_editor_outputs(state, draft_name=draft_name, message=msg, show_canvas=True)
 
 
 def editor_load_preset(preset_path, editor_state, draft_name):
     if not preset_path or not Path(preset_path).is_file():
-        return gr.skip(), gr.skip(), gr.skip(), gr.skip(), gr.skip(), gr.skip()
+        return (gr.skip(),) * 7
     return editor_load_json_file(preset_path, editor_state, draft_name)
 
 
@@ -364,49 +411,45 @@ def editor_sync_from_json_text(json_text, editor_state, draft_name):
     state["draft"] = []
     if state.get("frame_size") is None:
         state["frame_size"] = tuple(int(v) for v in parsed["frame_size"])
-    return _render_editor_outputs(state, draft_name=draft_name, message="Đã đồng bộ cấu hình từ JSON lên ảnh.")
-
-
-def editor_apply_to_realtime(editor_state, json_text):
-    raw = (json_text or "").strip()
-    if not raw and editor_state and editor_state.get("profile"):
-        raw = json.dumps(editor_state["profile"], ensure_ascii=False, indent=2)
-    try:
-        validated = parse_profile_json(raw)
-    except (ValueError, KeyError, json.JSONDecodeError) as error:
-        raise gr.Error(f"Cấu hình chưa hợp lệ để áp dụng (cần ít nhất 1 vùng trong 'zones'): {error}") from error
-    formatted = json.dumps(validated, ensure_ascii=False, indent=2)
-    return formatted, "Đã áp dụng cấu hình vùng sang tab 'Thời gian thực'. Bạn có thể chuyển sang tab đó và bấm Bắt đầu."
+    return _render_editor_outputs(state, draft_name=draft_name, message="Đã đồng bộ cấu hình từ JSON lên khung preview.", show_canvas=True)
 
 
 def editor_export_json(editor_state, json_text):
     raw = (json_text or "").strip()
-    if not raw and editor_state and editor_state.get("profile"):
+    if not raw and editor_state and _profile_has_polygons(editor_state.get("profile")):
         raw = json.dumps(editor_state["profile"], ensure_ascii=False, indent=2)
     if not raw:
-        raise gr.Error("Chưa có cấu hình vùng nào để xuất JSON.")
+        raise gr.Error("Chưa có vùng nào để xuất JSON. Hãy vẽ ít nhất một vùng trên khung preview trước.")
     try:
         parsed = json.loads(raw.removeprefix("\ufeff"))
     except json.JSONDecodeError as error:
         raise gr.Error(f"JSON không hợp lệ: {error}") from error
+    if not _profile_has_polygons(parsed):
+        raise gr.Error("Cấu hình chưa có vùng nào để xuất JSON.")
     out_dir = Path(tempfile.gettempdir()) / "datn_zone_exports"
     out_dir.mkdir(parents=True, exist_ok=True)
-    out_path = out_dir / "camera_profile.json"
+    stem = _sanitize_export_stem((editor_state or {}).get("source_name", ""))
+    out_path = out_dir / f"{stem}.json"
     out_path.write_text(json.dumps(parsed, ensure_ascii=False, indent=2), encoding="utf-8")
-    return str(out_path), f"Đã xuất tệp JSON: {out_path.name}"
+    return gr.update(value=str(out_path), visible=True), f"Đã xuất tệp JSON: {out_path.name} (dùng để nạp lại cho các lần chạy sau)."
 
 
 # ---------------------------------------------------------------------------
 # Realtime session & analytics callbacks
 # ---------------------------------------------------------------------------
 
-def start_session(kind, upload, path, webcam, camera_url, skip, model_path, wrongway_enabled, profile_text, labels, token, tracker="bytetrack"):
+def start_session(kind, upload, path, webcam, camera_url, skip, model_path, wrongway_enabled, profile_text, editor_state, labels, token, tracker="bytetrack"):
     previous = workers.get(token)
     if previous and previous.thread.is_alive():
         raise gr.Error("Dừng phiên hiện tại trước khi mở nguồn mới.")
     try:
         profile_text = (profile_text or "").strip().removeprefix("\ufeff").strip()
-        profile = parse_profile_json(profile_text) if profile_text else None
+        if profile_text:
+            profile = parse_profile_json(profile_text)
+        elif editor_state and _profile_has_polygons(editor_state.get("profile")):
+            profile = parse_profile_json(json.dumps(editor_state["profile"]))
+        else:
+            profile = None
         if labels:
             with open(labels, encoding="utf-8-sig") as handle:
                 counts = read_count_labels(handle)
@@ -424,7 +467,8 @@ def start_session(kind, upload, path, webcam, camera_url, skip, model_path, wron
     except (ValueError, KeyError, TypeError, OSError, json.JSONDecodeError) as error:
         raise gr.Error(str(error)) from error
     image = f'<img src="/traffic-preview/{token}" alt="Video giao thông có chú thích">'
-    return (token, image, _render_kpi_html(), "Đang khởi động", "", None,
+    return (token, gr.update(visible=False), gr.update(value=image, visible=True),
+            _render_kpi_html(), "Đang khởi động", "", None,
             pd.DataFrame(), pd.DataFrame(), pd.DataFrame(), None, None, None,
             gr.Timer(value=2, active=True), gr.update(interactive=False), gr.update(interactive=True))
 
@@ -693,9 +737,10 @@ def build_dashboard():
 
         with gr.Tab("Thời gian thực"):
             token = gr.State(delete_callback=release_worker)
+            editor_state = gr.State(value={"frame_bgr": None, "frame_size": None, "profile": None, "draft": [], "source_name": ""})
             timer = gr.Timer(2, active=False)
             with gr.Row(equal_height=False):
-                with gr.Column(scale=1, min_width=310):
+                with gr.Column(scale=1, min_width=320):
                     sources = [UPLOAD, LOCAL, CAMERA, WEBCAM] + ([DEMO_SOURCE] if DEMO.is_file() else [])
                     kind = gr.Dropdown(sources, value=UPLOAD, label="Nguồn video")
                     upload = gr.File(label="Video đầu vào", file_types=sorted(VIDEO_EXTENSIONS))
@@ -707,16 +752,50 @@ def build_dashboard():
                         placeholder="rtsp://user:pass@ip:port/stream",
                         visible=False,
                     )
-                    kind.change(
-                        lambda source: tuple(gr.update(visible=source == value) for value in (UPLOAD, LOCAL, WEBCAM, CAMERA)),
-                        kind, [upload, path, webcam, camera], queue=False,
-                    )
 
                     with gr.Row():
                         start = gr.Button("Bắt đầu", variant="primary")
                         stop = gr.Button("Dừng", interactive=False)
 
-                    with gr.Accordion("Cấu hình nhận diện & vùng (Zone)", open=True):
+                    with gr.Accordion("Chỉnh sửa vùng (Zone) trên preview", open=True):
+                        grab_btn = gr.Button("Nạp / Chỉnh sửa vùng trên khung preview", variant="secondary", size="sm")
+                        zone_name_input = gr.Dropdown(
+                            choices=ZONE_PRESET_NAMES,
+                            value="NEAR_ENTRY",
+                            allow_custom_value=True,
+                            label="Tên vùng (chọn nhanh hoặc gõ tên bất kỳ)",
+                        )
+                        zone_kind_input = gr.Dropdown(
+                            choices=ZONE_KIND_CHOICES,
+                            value="zones",
+                            label="Loại vùng",
+                        )
+                        with gr.Row():
+                            undo_pt_btn = gr.Button("Hoàn tác điểm", size="sm")
+                            clear_draft_btn = gr.Button("Xóa nháp", size="sm")
+                        save_zone_btn = gr.Button("Lưu vùng này", variant="primary", size="sm")
+                        with gr.Row():
+                            delete_zone_select = gr.Dropdown(choices=[], value=None, label="Vùng đã vẽ", scale=2)
+                            delete_zone_btn = gr.Button("Xóa vùng", size="sm", scale=1)
+                        with gr.Row():
+                            clear_all_btn = gr.Button("Xóa tất cả", size="sm")
+                            export_json_btn = gr.Button("Xuất JSON", variant="secondary", size="sm")
+                        exported_json_file = gr.File(
+                            label="Tải xuống file JSON vùng đã xuất",
+                            interactive=False,
+                            visible=False,
+                        )
+                        with gr.Accordion("Nhập lại JSON đã lưu / Chỉnh tay (tùy chọn)", open=False):
+                            editor_json_upload = gr.File(label="Nạp file JSON vùng đã lưu (.json)", file_types=[".json"])
+                            editor_preset = gr.Dropdown(profile_choices, value=None, label="Hoặc chọn cấu hình mẫu")
+                            profile = gr.Textbox(
+                                label="JSON cấu hình hiện tại (tự đồng bộ khi vẽ)",
+                                lines=6,
+                                placeholder='{"frame_size": [1920, 1080], "zones": {...}}',
+                            )
+                            sync_json_btn = gr.Button("Cập nhật JSON lên preview", size="sm")
+
+                    with gr.Accordion("Cấu hình nhận diện", open=False):
                         model_select = gr.Dropdown(
                             model_choices,
                             value=model_choices[0][1] if model_choices else None,
@@ -727,18 +806,7 @@ def build_dashboard():
                                                value=None, label="Bỏ khung hình")
                             tracker = gr.Dropdown([("ByteTrack + Class Voting", "bytetrack"), ("BoT-SORT + Class Voting", "botsort")],
                                                   value="bytetrack", label="Theo dõi phương tiện")
-                            wrongway_chk = gr.Checkbox(value=False, label="Phát hiện ngược chiều và lấn làn")
-                        profile_upload = gr.File(label="Tải lên file cấu hình vùng (.json)", file_types=[".json"])
-                        profile_preset = gr.Dropdown(
-                            profile_choices, value=None, label="Hoặc chọn cấu hình mẫu (1-click)",
-                        )
-                        profile = gr.Textbox(
-                            label="JSON cấu hình vùng (chỉnh trực tiếp hoặc vẽ ở tab 'Cấu hình vùng')",
-                            lines=5,
-                            placeholder='{"frame_size": [1920, 1080], "zones": {...}}',
-                        )
-                        profile_upload.change(load_uploaded_profile_json, profile_upload, profile, queue=False)
-                        profile_preset.change(load_profile_preset, profile_preset, profile, queue=False)
+                        wrongway_chk = gr.Checkbox(value=False, label="Phát hiện ngược chiều và lấn làn")
                         labels = gr.File(label="Nhãn dự báo độc lập (tùy chọn, .csv)", file_types=[".csv"])
 
                     with gr.Accordion("Tự động đề xuất cổng vào/ra (K-Means)", open=False):
@@ -749,12 +817,18 @@ def build_dashboard():
                             gate_k = gr.Slider(2, 9, value=2, step=1, label="Số cổng mỗi loại")
                         gate_btn = gr.Button("Đề xuất cổng")
                         gate_status = gr.Textbox(label="Kết quả đề xuất cổng", interactive=False)
-                        gate_btn.click(discover_gate_profile, [gate_traj, gate_w, gate_h, gate_k],
-                                       [profile, gate_status], queue=False)
 
                 with gr.Column(scale=3):
+                    zone_canvas = gr.Image(
+                        type="numpy",
+                        interactive=False,
+                        visible=True,
+                        label="Preview video & Chỉnh sửa vùng — Nhấp chuột trực tiếp lên khung hình để chấm đỉnh đa giác (tối thiểu 3 điểm)",
+                        elem_classes=["zone-canvas"],
+                    )
                     preview = gr.HTML(
-                        '<div class="preview-empty">Chọn nguồn video (và cấu hình vùng nếu cần), sau đó bấm <b>Bắt đầu</b>.</div>',
+                        '<div class="preview-empty">Chọn nguồn video (và vẽ vùng trên preview nếu cần), sau đó bấm <b>Bắt đầu</b>.</div>',
+                        visible=False,
                         css_template="""
                         img, .preview-empty {
                             display: block; width: 100%; aspect-ratio: 16 / 9;
@@ -763,6 +837,17 @@ def build_dashboard():
                         .preview-empty { display: grid; place-items: center; color: #d5e5ea; font-size: 15px; }
                         """,
                     )
+                    editor_status = gr.Textbox(
+                        value="Tải video lên (hoặc chọn nguồn và bấm 'Nạp / Chỉnh sửa vùng trên khung preview') rồi nhấp chuột lên ảnh để vẽ vùng.",
+                        label="Hướng dẫn chỉnh sửa vùng",
+                        interactive=False,
+                    )
+                    with gr.Accordion("Danh sách vùng đã cấu hình", open=False):
+                        editor_zones_table = gr.Dataframe(
+                            value=pd.DataFrame(columns=["Tên vùng", "Loại", "Số đỉnh"]),
+                            label="Các vùng hiện tại",
+                            interactive=False,
+                        )
                     kpi_cards = gr.HTML(_render_kpi_html(), elem_classes=["stable-kpi"])
                     with gr.Row():
                         status = gr.Textbox(value="Chưa bắt đầu", label="Trạng thái", interactive=False, scale=1)
@@ -784,97 +869,25 @@ def build_dashboard():
                     gr.Markdown("Dự báo số xe hiện diện ở chân trời **180 giây** bằng **ConDwell-GRU** (tự động fallback về trung bình 60s trong giai đoạn warmup hoặc khi chưa cấu hình lane).")
                     forecast = gr.Dataframe(interactive=False, elem_classes=["stable-table"])
 
-            outputs = [kpi_cards, status, details, history, zones, alerts, forecast, evidence, trajectory, intersection_events, timer, start, stop]
-            start.click(start_session, [kind, upload, path, webcam, camera, skip, model_select, wrongway_chk, profile, labels, token, tracker],
-                        [token, preview, *outputs], concurrency_limit=1)
-            stop.click(stop_session, token, status, queue=False)
-            timer.tick(session_status, token, outputs, queue=False, show_progress="hidden")
-
-        with gr.Tab("Cấu hình vùng (Zone)"):
-            editor_state = gr.State(value={"frame_bgr": None, "frame_size": None, "profile": None, "draft": []})
-            gr.Markdown(
-                "Vẽ vùng đa giác trực tiếp trên khung hình camera (**NEAR_ENTRY, NEAR_EXIT, FAR_ENTRY, FAR_EXIT, CORE, LEFT_SIDE, RIGHT_SIDE...**) "
-                "hoặc tải tệp **JSON** để xem trước, chỉnh sửa và áp dụng sang tab **Thời gian thực**."
+            editor_outputs = [
+                editor_state, zone_canvas, preview, editor_zones_table,
+                delete_zone_select, profile, editor_status,
+            ]
+            kind.change(
+                on_source_kind_change,
+                [kind, editor_state, profile, zone_name_input],
+                [upload, path, webcam, camera, *editor_outputs],
+                queue=False,
             )
-            with gr.Row(equal_height=False):
-                with gr.Column(scale=1, min_width=320):
-                    with gr.Group():
-                        gr.Markdown("**1. Khung hình tham chiếu**")
-                        grab_btn = gr.Button("Lấy khung hình từ nguồn video đang chọn", variant="secondary")
-                        editor_media = gr.File(
-                            label="Hoặc tải ảnh / video làm nền vẽ vùng",
-                            file_types=sorted(IMAGE_EXTENSIONS | VIDEO_EXTENSIONS),
-                        )
-
-                    with gr.Group():
-                        gr.Markdown("**2. Tải cấu hình JSON có sẵn**")
-                        editor_json_upload = gr.File(label="Tải lên file JSON vùng (.json)", file_types=[".json"])
-                        editor_preset = gr.Dropdown(profile_choices, value=None, label="Hoặc chọn cấu hình mẫu")
-
-                    with gr.Group():
-                        gr.Markdown("**3. Vẽ vùng thủ công trên ảnh**")
-                        zone_name_input = gr.Dropdown(
-                            choices=ZONE_PRESET_NAMES,
-                            value="NEAR_ENTRY",
-                            allow_custom_value=True,
-                            label="Tên vùng (chọn nhanh hoặc gõ tên bất kỳ)",
-                        )
-                        zone_kind_input = gr.Dropdown(
-                            choices=ZONE_KIND_CHOICES,
-                            value="zones",
-                            label="Loại vùng",
-                        )
-                        with gr.Row():
-                            undo_pt_btn = gr.Button("Hoàn tác điểm", size="sm")
-                            clear_draft_btn = gr.Button("Xóa nháp", size="sm")
-                        save_zone_btn = gr.Button("Lưu vùng này", variant="primary")
-
-                    with gr.Group():
-                        gr.Markdown("**4. Quản lý & Áp dụng**")
-                        with gr.Row():
-                            delete_zone_select = gr.Dropdown(choices=[], value=None, label="Vùng cần xóa", scale=2)
-                            delete_zone_btn = gr.Button("Xóa vùng", size="sm", scale=1)
-                        clear_all_btn = gr.Button("Xóa tất cả vùng", size="sm")
-                        apply_zone_btn = gr.Button("Áp dụng sang tab Thời gian thực", variant="primary")
-                        export_json_btn = gr.Button("Xuất file JSON cấu hình")
-                        exported_json_file = gr.File(label="Tải xuống camera_profile.json", interactive=False)
-
-                with gr.Column(scale=3):
-                    zone_canvas = gr.Image(
-                        type="numpy",
-                        interactive=False,
-                        label="Khung hình cấu hình vùng — Nhấp chuột trực tiếp lên ảnh để chấm đỉnh đa giác (tối thiểu 3 điểm)",
-                        elem_classes=["zone-canvas"],
-                    )
-                    editor_status = gr.Textbox(
-                        value="Bấm 'Lấy khung hình từ nguồn video đang chọn' hoặc tải ảnh/video lên để bắt đầu vẽ vùng.",
-                        label="Hướng dẫn / Trạng thái",
-                        interactive=False,
-                    )
-                    with gr.Row():
-                        with gr.Column(scale=1):
-                            editor_zones_table = gr.Dataframe(
-                                value=pd.DataFrame(columns=["Tên vùng", "Loại", "Số đỉnh"]),
-                                label="Các vùng đã cấu hình",
-                                interactive=False,
-                            )
-                        with gr.Column(scale=1):
-                            editor_json_box = gr.Textbox(
-                                label="JSON cấu hình hiện tại (có thể sửa tay)",
-                                lines=10,
-                            )
-                            sync_json_btn = gr.Button("Cập nhật ảnh từ JSON trên", size="sm")
-
-            editor_outputs = [editor_state, zone_canvas, editor_zones_table, delete_zone_select, editor_json_box, editor_status]
-            grab_btn.click(
-                editor_grab_from_realtime,
-                [kind, upload, path, webcam, camera, editor_state, profile, zone_name_input],
+            upload.change(
+                editor_auto_preview_upload,
+                [upload, editor_state, profile, zone_name_input],
                 editor_outputs,
                 queue=False,
             )
-            editor_media.change(
-                editor_upload_media,
-                [editor_media, editor_state, profile, zone_name_input],
+            grab_btn.click(
+                editor_grab_from_realtime,
+                [kind, upload, path, webcam, camera, editor_state, profile, zone_name_input],
                 editor_outputs,
                 queue=False,
             )
@@ -891,9 +904,24 @@ def build_dashboard():
             clear_all_btn.click(editor_clear_all, [editor_state, zone_name_input], editor_outputs, queue=False)
             editor_json_upload.change(editor_load_json_file, [editor_json_upload, editor_state, zone_name_input], editor_outputs, queue=False)
             editor_preset.change(editor_load_preset, [editor_preset, editor_state, zone_name_input], editor_outputs, queue=False)
-            sync_json_btn.click(editor_sync_from_json_text, [editor_json_box, editor_state, zone_name_input], editor_outputs, queue=False)
-            apply_zone_btn.click(editor_apply_to_realtime, [editor_state, editor_json_box], [profile, editor_status], queue=False)
-            export_json_btn.click(editor_export_json, [editor_state, editor_json_box], [exported_json_file, editor_status], queue=False)
+            sync_json_btn.click(editor_sync_from_json_text, [profile, editor_state, zone_name_input], editor_outputs, queue=False)
+            export_json_btn.click(editor_export_json, [editor_state, profile], [exported_json_file, editor_status], queue=False)
+            gate_btn.click(
+                discover_gate_profile,
+                [gate_traj, gate_w, gate_h, gate_k, editor_state, zone_name_input],
+                [*editor_outputs, gate_status],
+                queue=False,
+            )
+
+            outputs = [kpi_cards, status, details, history, zones, alerts, forecast, evidence, trajectory, intersection_events, timer, start, stop]
+            start.click(
+                start_session,
+                [kind, upload, path, webcam, camera, skip, model_select, wrongway_chk, profile, editor_state, labels, token, tracker],
+                [token, zone_canvas, preview, *outputs],
+                concurrency_limit=1,
+            )
+            stop.click(stop_session, token, status, queue=False)
+            timer.tick(session_status, token, outputs, queue=False, show_progress="hidden")
 
         with gr.Tab("Phân tích CSV"):
             gr.Markdown("Phân tích sự kiện qua một vạch đếm. Dự báo cơ sở dùng lưu lượng trung bình trong khoảng đã ghi.")
