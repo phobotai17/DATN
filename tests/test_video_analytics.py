@@ -18,6 +18,8 @@ class VideoAnalyticsSmoke(unittest.TestCase):
 
         package = ROOT/'data/goi_ban_giao_B'
         clip = Path(os.environ.get("DATN_DEMO_CLIP", package/'demo/clip_ngc.mp4'))
+        if not clip.is_file():
+            self.skipTest(f"Demo clip not present: {clip}")
         output = Output()
         kwargs = dict(calibrated=True, record=False, clock0='2026-04-09 13:47:00', stride=3)
         resource = detector_resource(str(package/'models/best_v2.pt'))

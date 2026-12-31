@@ -3,6 +3,7 @@ __pycache__/
 .venv/
 .env
 runs/
+results/realtime/
 *.mp4
 docs/*.md
 docs/figures/*

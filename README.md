@@ -47,4 +47,4 @@ Các cảnh báo cần được xác minh bằng clip. Benchmark dùng kích th�
 
 ## Tài liệu
 
-[Hướng dẫn demo](docs/DEMO.md) · [Dữ liệu đầu ra](docs/DATA_CONTRACT.md) · [Xử lý nút giao](docs/INTERSECTION_PIPELINE.md) · [Báo cáo đồ án](docs/BAO_CAO_DATN_FULL.md)
+[Hướng dẫn sử dụng chi tiết (kèm ảnh minh họa)](hdsd.md) · [Cấu hình mẫu nút giao](docs/intersection_profile.example.json)
