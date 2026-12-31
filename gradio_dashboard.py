@@ -36,8 +36,8 @@ from src.zone_editor import (
 )
 
 ROOT = Path(__file__).resolve().parent
-DEMO = ROOT / "data/goi_ban_giao_B/demo/clip_ngc.mp4"
-MODELS_DIR = ROOT / "data/goi_ban_giao_B/models"
+DEMO = ROOT / "data/detector/demo/clip_ngc.mp4"
+MODELS_DIR = ROOT / "data/detector/models"
 VIDEO_EXTENSIONS = {".mp4", ".mov", ".avi", ".mkv", ".webm"}
 UPLOAD, LOCAL, CAMERA, WEBCAM, DEMO_SOURCE = (
     "Tải video", "Video trên máy", "Camera RTSP/HTTP", "Webcam", "Video demo"
@@ -668,7 +668,7 @@ def historical_counts(source, measure, seconds, include_partial):
             table = table.set_index("timestamp")[list(CLASSES)].resample("5min").sum().reset_index()
             axis = "timestamp"
         else:
-            table = pd.read_csv(ROOT / f"data/person_a_prepared/{measure}_{seconds}s.csv")
+            table = pd.read_csv(ROOT / f"data/prepared_history/{measure}_{seconds}s.csv")
             if not include_partial:
                 table = table[table.complete_interval]
             axis = "time_s"
@@ -680,7 +680,7 @@ def historical_counts(source, measure, seconds, include_partial):
 
 
 def saved_alerts(position):
-    path = ROOT / "data/tuan4/data/wrongway_alerts_final.csv"
+    path = ROOT / "data/detector/data/wrongway_alerts_final.csv"
     try:
         return pd.read_csv(path).query("time_s <= @position").sort_values("time_s").drop_duplicates(
             ["track_id", "time_s"]

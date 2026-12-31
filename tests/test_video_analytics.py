@@ -16,7 +16,7 @@ class VideoAnalyticsSmoke(unittest.TestCase):
             def __getattr__(self, name):
                 return lambda *args, **kwargs: None
 
-        package = ROOT/'data/goi_ban_giao_B'
+        package = ROOT/'data/detector'
         clip = Path(os.environ.get("DATN_DEMO_CLIP", package/'demo/clip_ngc.mp4'))
         if not clip.is_file():
             self.skipTest(f"Demo clip not present: {clip}")

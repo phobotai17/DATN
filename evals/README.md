@@ -11,7 +11,7 @@ From the project directory with the app's Python environment active:
 ```powershell
 python -m evals.realtime_benchmark --video data/pilot_camera.mp4 --profile results/pilot_camera_density/zones.json --devices cpu cuda:0 --seconds 20 --out evals/runs/new-matrix
 python -m evals.score_realtime evals/runs/new-matrix/cuda0-skip-auto-1 --tracks evals/labels/pilot_camera_pilot_tracks.csv --roi 400 360 1480 880 --zone-truth evals/labels/pilot_camera_pilot_counts.csv
-python -m evals.realtime_benchmark --video data/goi_ban_giao_B/demo/clip_ngc.mp4 --profile evals/demo_profile.json --devices cuda:0 --skips auto --seconds 56 --out evals/runs/new-demo
+python -m evals.realtime_benchmark --video data/detector/demo/clip_ngc.mp4 --profile evals/demo_profile.json --devices cuda:0 --skips auto --seconds 56 --out evals/runs/new-demo
 python -m evals.score_realtime evals/runs/new-demo/cuda0-skip-auto-1 --tracks evals/labels/demo_wrongway_anchors.csv --anchors-only --events evals/labels/demo_wrongway_events.csv --kinds zone_wrong_way --window 46 53 --frame-tolerance .35
 python -m evals.forecast_replay --observations results/pilot_camera_density/samples_1s.csv --labels evals/labels/pilot_camera_forecast_counts.csv --cutoff 840 --out evals/runs/new-forecast
 python -m unittest discover -s tests

@@ -17,7 +17,7 @@ def info(path):
 
 def main():
     from ultralytics import YOLO
-    model=YOLO("data/goi_ban_giao_B/models/best_v2.pt")
+    model=YOLO("data/detector/models/best_v2.pt")
     batch=int(os.getenv("RAIN_BATCH","6"))
     for name,path in VIDEOS.items():
         count=info(path)

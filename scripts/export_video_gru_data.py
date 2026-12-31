@@ -32,7 +32,7 @@ VIDEO2H = {
         "Far": [[144, 35], [264, 38], [137, 3], [224, 3]],
     },
 }
-PACKAGE = ROOT / "data/goi_ban_giao_B"
+PACKAGE = ROOT / "data/detector"
 
 
 def lane_geometry(approaches, size):

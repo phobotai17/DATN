@@ -156,7 +156,7 @@ class RealtimeSession:
             from src.alert_evidence import AlertEvidence
             from src.condwell_service import predict_condwell_realtime
             from src.forecast_truth import forecast_errors
-            package = self.root / "data/goi_ban_giao_B"
+            package = self.root / "data/detector"
             spec = spec_from_file_location("realtime_traffic_pipeline", package / "src/traffic_pipeline.py")
             module = module_from_spec(spec)
             spec.loader.exec_module(module)

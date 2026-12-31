@@ -12,7 +12,7 @@ from evals.metrics import errors, event_scores
 
 ROOT = Path(__file__).resolve().parents[1]
 PERSON_B = ROOT
-PACKAGE = PERSON_B / "data/goi_ban_giao_B"
+PACKAGE = PERSON_B / "data/detector"
 DEMO = PACKAGE / "demo/clip_ngc.mp4"
 
 

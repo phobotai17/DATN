@@ -1,5 +1,5 @@
 # For CUDA, install matching torch and torchvision builds first.
-# See data/goi_ban_giao_B/README.md for PyTorch installation commands.
+# See data/detector/README.md for PyTorch installation commands.
 torch
 torchvision
 ultralytics>=8.4.172

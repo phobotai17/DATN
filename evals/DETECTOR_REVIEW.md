@@ -30,8 +30,8 @@ Xe buýt duy nhất bị phân loại thành xe tải trong ma trận nhầm l�
 Từ thư mục dự án với môi trường ứng dụng đã kích hoạt:
 
 ```powershell
-yolo detect val model=data/goi_ban_giao_B/models/best_v2.pt data=evals/runs/detector-review/probe.yaml split=val imgsz=640 batch=8 device=0 workers=0 rect=True
-yolo detect val model=data/goi_ban_giao_B/models/best_v2.pt data=evals/runs/detector-review/probe.yaml split=test imgsz=640 batch=8 device=0 workers=0 rect=True
+yolo detect val model=data/detector/models/best_v2.pt data=evals/runs/detector-review/probe.yaml split=val imgsz=640 batch=8 device=0 workers=0 rect=True
+yolo detect val model=data/detector/models/best_v2.pt data=evals/runs/detector-review/probe.yaml split=test imgsz=640 batch=8 device=0 workers=0 rect=True
 python -m unittest discover -s tests
 python -m unittest discover -s evals
 ```

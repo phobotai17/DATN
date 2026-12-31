@@ -19,14 +19,15 @@ Hệ thống phân tích video giao thông hỗn hợp tại Việt Nam. Trên g
 
 ## Cài đặt và khởi chạy
 
-Dùng Python 3.11 và mở PowerShell tại thư mục gốc dự án. Nếu dùng GPU NVIDIA, [cài PyTorch phù hợp với CUDA](data/goi_ban_giao_B/README.md) trong môi trường ảo trước bước cài thư viện.
+Dùng Python 3.11 và mở PowerShell tại thư mục gốc dự án. Nếu dùng GPU NVIDIA, [cài PyTorch phù hợp với CUDA](data/detector/README.md) trong môi trường ảo trước bước cài thư viện.
 
 ```powershell
 py -3.11 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe gradio_dashboard.py
 ```
 
-Mở [Gradio](http://127.0.0.1:7860). Dự án đã có trọng số [best_v2.pt](data/goi_ban_giao_B/models/best_v2.pt).
+Mở [Gradio](http://127.0.0.1:7860). Dự án đã có trọng số [best_v2.pt](data/detector/models/best_v2.pt).
 
 ## Phân tích video
 

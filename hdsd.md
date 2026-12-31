@@ -26,7 +26,7 @@ Mở PowerShell tại thư mục gốc của repo và chạy lần lượt:
 
 ```powershell
 py -3.11 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt -r data/goi_ban_giao_B/requirements.txt
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt -r data/detector/requirements.txt
 .\.venv\Scripts\python.exe gradio_dashboard.py
 ```
 
@@ -54,7 +54,7 @@ Mở mục mở rộng **`Cấu hình nhận diện`** để điều chỉnh b�
   - *Tải video:* kéo thả tệp `.mp4` nhỏ từ máy tính.
   - *Video trên máy (khuyến nghị cho video dài như `video2h.mp4` hoặc `clip_ngc.mp4`):* nhập trực tiếp đường dẫn tuyệt đối trên máy để tránh giới hạn dung lượng trình duyệt.
   - *Webcam / Camera URL:* nhập chỉ số camera (`0`) hoặc luồng `RTSP/HTTP`.
-- **Trọng số mô hình YOLO:** mặc định sử dụng `data/goi_ban_giao_B/models/best_v2.pt` (YOLOv8s đã tinh chỉnh 2 giai đoạn cho giao thông Việt Nam).
+- **Trọng số mô hình YOLO:** mặc định sử dụng `data/detector/models/best_v2.pt` (YOLOv8s đã tinh chỉnh 2 giai đoạn cho giao thông Việt Nam).
 - **Bộ theo dõi (Tracker):** chọn **`ByteTrack + Class Voting`** *(mặc định ổn định)* hoặc **`BoT-SORT + Class Voting`** *(đối chứng bù rung camera)*.
 - **Bỏ qua khung hình (Frame Skip):** chọn **`Tự động`** hoặc **`Bỏ 0–3 khung`** để giữ độ trễ ổn định trên máy tầm trung.
 - **Phát hiện ngược chiều và lấn làn:** bật công tắc này để kích hoạt nhánh cảnh báo vi phạm kèm cắt lưu clip bằng chứng H.264.
@@ -160,7 +160,7 @@ Mỗi phiên chạy trực tiếp tạo một thư mục riêng tại `results/r
 
 ## 9. Xử lý sự cố thường gặp
 
-- **Báo `"Không tìm thấy tệp video được hỗ trợ"`:** kiểm tra lại đường dẫn tuyệt đối khi chọn chế độ `Video trên máy` (ví dụ `D:\code\DATN\person_b\data\goi_ban_giao_B\demo\clip_ngc.mp4`), tránh ký tự khoảng trắng/ngoặc kép thừa ở đầu hoặc cuối đường dẫn.
+- **Báo `"Không tìm thấy tệp video được hỗ trợ"`:** kiểm tra lại đường dẫn tuyệt đối khi chọn chế độ `Video trên máy` (ví dụ `D:\code\DATN\person_b\data\detector\demo\clip_ngc.mp4`), tránh ký tự khoảng trắng/ngoặc kép thừa ở đầu hoặc cuối đường dẫn.
 - **Tốc độ FPS thấp trên laptop:** tăng mục **`Bỏ qua khung hình`** sang `Bỏ 3 khung` hoặc `Tự động`, đồng thời kiểm tra xem PyTorch đã nhận đúng GPU CUDA hay chưa.
 - **Không thấy dự báo `ConDwell-GRU` cập nhật ngay ở giây đầu:** mô hình cần có vùng `CORE` / làn hợp lệ và tích lũy đủ các bước quan sát đầu tiên; trong lúc chờ, hệ thống hiển thị giá trị trung bình trượt 60 giây gần nhất.
 - **Cổng `7860` đang bị chiếm:** đóng cửa sổ terminal cũ đang chạy `gradio_dashboard.py` trước khi khởi động lại.
