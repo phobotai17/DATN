@@ -26,7 +26,7 @@ Mở PowerShell tại thư mục gốc của repo và chạy lần lượt:
 
 ```powershell
 py -3.11 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt -r data/detector/requirements.txt
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe gradio_dashboard.py
 ```
 
@@ -160,7 +160,7 @@ Mỗi phiên chạy trực tiếp tạo một thư mục riêng tại `results/r
 
 ## 9. Xử lý sự cố thường gặp
 
-- **Báo `"Không tìm thấy tệp video được hỗ trợ"`:** kiểm tra lại đường dẫn tuyệt đối khi chọn chế độ `Video trên máy` (ví dụ `D:\code\DATN\person_b\data\detector\demo\clip_ngc.mp4`), tránh ký tự khoảng trắng/ngoặc kép thừa ở đầu hoặc cuối đường dẫn.
+- **Báo `"Không tìm thấy tệp video được hỗ trợ"`:** kiểm tra lại đường dẫn tuyệt đối khi chọn chế độ `Video trên máy` (ví dụ `D:\videos\clip_ngc.mp4`), tránh ký tự khoảng trắng/ngoặc kép thừa ở đầu hoặc cuối đường dẫn.
 - **Tốc độ FPS thấp trên laptop:** tăng mục **`Bỏ qua khung hình`** sang `Bỏ 3 khung` hoặc `Tự động`, đồng thời kiểm tra xem PyTorch đã nhận đúng GPU CUDA hay chưa.
 - **Không thấy dự báo `ConDwell-GRU` cập nhật ngay ở giây đầu:** mô hình cần có vùng `CORE` / làn hợp lệ và tích lũy đủ các bước quan sát đầu tiên; trong lúc chờ, hệ thống hiển thị giá trị trung bình trượt 60 giây gần nhất.
 - **Cổng `7860` đang bị chiếm:** đóng cửa sổ terminal cũ đang chạy `gradio_dashboard.py` trước khi khởi động lại.

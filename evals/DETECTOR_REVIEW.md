@@ -1,6 +1,6 @@
 # Checkpoint nhận diện phương tiện cho bản demo
 
-App dùng YOLOv8s `best_v2.pt` từ gói bàn giao với bốn lớp theo thứ tự `xe_hoi, xe_may, xe_tai, bus`. SHA-256 trùng với `data/tuan1/weights/best.pt`. Theo nhật ký huấn luyện, checkpoint được chọn ở epoch 18 và đạt mAP50–95 55,1% trên validation của đợt huấn luyện. Epoch cuối là 33 và đạt 47,0%. [Nhật ký huấn luyện](../data/tuan1/bao_cao/results.csv)
+App dùng YOLOv8s `best_v2.pt` tại `data/detector/models/best_v2.pt` với bốn lớp theo thứ tự `xe_hoi, xe_may, xe_tai, bus`. Theo nhật ký huấn luyện, checkpoint được chọn ở epoch 18 và đạt mAP50–95 55,1% trên validation của đợt huấn luyện. Epoch cuối là 33 và đạt 47,0%.
 
 ## Kết quả đo lại
 
@@ -12,7 +12,7 @@ App dùng YOLOv8s `best_v2.pt` từ gói bàn giao với bốn lớp theo thứ 
 | last | 640 | 71,1% | 53,4% | 66,7% |
 | best_v2 | 960 | 65,4% | 47,7% | 65,2% |
 
-Chọn `best_v2.pt` và giữ cấu hình realtime hiện tại với cạnh dài tối đa 640 pixel. Kích thước 640 trong phép đo ảnh chỉ xấp xỉ phép tiền xử lý realtime 640 × 384. Chỉ số thời gian suy luận theo batch không dùng thay cho FPS của dashboard. [Kết quả detector](runs/detector-review/report.json) · [FPS pipeline](PILOT_RESULTS.md)
+Chọn `best_v2.pt` và giữ cấu hình realtime hiện tại với cạnh dài tối đa 640 pixel. Kích thước 640 trong phép đo ảnh chỉ xấp xỉ phép tiền xử lý realtime 640 × 384. Chỉ số thời gian suy luận theo batch không dùng thay cho FPS của dashboard.
 
 Sau khi chọn checkpoint, chạy riêng tập test v1 gồm 18 ảnh và 202 hộp. mAP50 là **52,2%** và mAP50–95 là **40,2%**.
 
@@ -23,7 +23,7 @@ Sau khi chọn checkpoint, chạy riêng tập test v1 gồm 18 ảnh và 202 h�
 | Xe tải | 13 | 28,4% | 38,5% |
 | Xe buýt | 1 | 0,0% | 0,0% |
 
-Xe buýt duy nhất bị phân loại thành xe tải trong ma trận nhầm lẫn. Một mẫu quá ít để ước lượng recall lớp xe buýt. Không có ảnh trùng khớp SHA-256 giữa các split trong bản v1, nhưng chưa đối chiếu với dữ liệu huấn luyện trên Colab và chưa rà trùng các khung liền kề. Dùng số liệu này để chẩn đoán, chưa dùng để tuyên bố khả năng tổng quát hóa sang camera mới. [Ma trận nhầm lẫn tập test](runs/detector-review/locked-best-640-test/confusion_matrix.png)
+Xe buýt duy nhất bị phân loại thành xe tải trong ma trận nhầm lẫn. Một mẫu quá ít để ước lượng recall lớp xe buýt. Không có ảnh trùng khớp SHA-256 giữa các split trong bản v1, nhưng chưa đối chiếu với dữ liệu huấn luyện trên Colab và chưa rà trùng các khung liền kề. Dùng số liệu này để chẩn đoán, chưa dùng để tuyên bố khả năng tổng quát hóa sang camera mới.
 
 ## Chạy lại
 

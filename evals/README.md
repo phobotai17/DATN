@@ -2,8 +2,6 @@
 
 See the [detector checkpoint review](DETECTOR_REVIEW.md) for per-class AP, checkpoint selection and the validation settings.
 
-See [pilot results](PILOT_RESULTS.md) for the CPU/GPU replay, labelled tracking and alert samples, and the comparison of five-minute forecasts.
-
 ## Paced replay and independent labels
 
 From the project directory with the app's Python environment active:
@@ -26,7 +24,7 @@ python -m unittest discover -s evals
 
 ## Offline throughput benchmark
 
-Run from the person_b project folder with the same Python environment as the integrated dashboard:
+Run from the repository root folder with the same Python environment as the integrated dashboard:
 
 ```powershell
 .\.venv\Scripts\python.exe -m evals.benchmark --seconds 20
